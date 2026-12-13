@@ -1,0 +1,27 @@
+/* ── SEASON: Halloween (design/season.ts, off by default since 0.5.8) ────────
+   Keyed on data-cth-season. It sets the decoration palette the season pieces
+   draw with (components/season/pieces, seasonCorner.css). Status colours never
+   change: a season must not change what a dot means. No red anywhere (house
+   rule): orange, purple, green, black. Setting the season to 'none' (Settings,
+   General, Theme: General) drops every rule below.
+
+   Redesign phase 0: these rules used to be keyed on data-cth-skin as well, and
+   nothing has set data-cth-skin since the skins were removed, so not one of
+   them matched and the pieces drew with undefined colours. The two
+   'professional' blocks (which also re-tinted the grounds and the accent) were
+   dead and are gone; the 'office' palette, the one that only dressed the
+   pieces, now applies to the season itself. */
+:root[data-cth-season='halloween'] {
+  --cth-season-glow: rgba(245, 154, 60, 0.45);
+  --cth-season-ink: #2B2238;
+  --cth-season-purple: #7B4FB0;
+  --cth-season-bat: #2B2238;
+  --cth-season-ghost: #FBF8FF;
+  --cth-season-flame: #FFE08A;
+  --cth-season-orange: #F59A3C;
+  --cth-season-orange-hi: #FFB067;
+  --cth-season-orange-sh: #A4520A;
+}
+:root[data-cth-season='halloween'][data-cth-theme='dark'] {
+  --cth-season-bat: #9A7AC6;
+}

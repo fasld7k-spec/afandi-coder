@@ -1,0 +1,256 @@
+/* Mission floor chrome over the office canvas (phase 5): room labels
+   (FloorChips), the lens bar (LensBar), the answer popover (BubbleAnswer),
+   and the plan ribbon under the stage (PlanRibbon). Logical properties only;
+   colours from the --mc-* and --cth-* tokens. */
+
+/* ---- room labels ----------------------------------------------------------- */
+
+.mc-floor-chips {
+  position: absolute;
+  inset: 0;
+  z-index: var(--mc-z-floor-chrome);
+  pointer-events: none;
+  overflow: hidden;
+}
+.mc-floor-chip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mc-floor-chip-item,
+.mc-floor-chip-plain {
+  position: absolute;
+}
+.mc-floor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-family: var(--mc-font-head);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--mc-text-1);
+  background: var(--cth-cream-50);
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  border-inline-start: 4px solid var(--fc-chip-strip, var(--cth-lemon));
+  padding-block: 5px;
+  padding-inline: 7px 9px;
+  box-shadow: var(--mc-elev-1);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--mc-dur-row-open) var(--mc-ease);
+  cursor: pointer;
+}
+.mc-floor-chip[data-shown],
+.mc-floor-chip:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mc-floor-chip-plain { cursor: default; }
+
+/* The manager's nameplate: a small brass plate, always up (FloorChips). */
+.mc-floor-chip.mc-floor-chip-manager {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: #2b2113;
+  background: linear-gradient(180deg, #e9cf86 0%, #c9a24a 55%, #a98232 100%);
+  border-inline-start: 0;
+  border: 1px solid #7a5c22;
+  border-radius: 2px;
+  padding-block: 3px;
+  padding-inline: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.6), 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* A project team's pennant: a small flag in the project colour over its rug. */
+.mc-floor-chip.mc-floor-chip-team {
+  font-size: 11px;
+  padding-block: 3px;
+  padding-inline: 6px 10px;
+  border-inline-start-width: 6px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 50%, 100% 100%, 0 100%);
+}
+/* Right to left: the strip is on the right, so the notch goes on the left. */
+.mc-floor-chip.mc-floor-chip-team[dir='rtl'] {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 6px 50%);
+}
+.mc-floor-chip-plain[data-shown] { pointer-events: none; }
+.mc-floor-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--mc-focus-ring);
+}
+.mc-floor-chip-kbd,
+.mc-lens-kbd {
+  font-family: var(--cth-font-mono, monospace);
+  font-size: 11px;
+  color: var(--mc-text-3);
+}
+
+/* ---- the lens bar ------------------------------------------------------------ */
+
+.mc-lens-bar {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 10px;
+  /* Wraps on a narrow stage instead of running past its edge. */
+  flex-wrap: wrap;
+  max-inline-size: calc(100% - 20px);
+  z-index: var(--mc-z-floor-chrome);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  background: var(--cth-cream-50);
+  box-shadow: var(--mc-elev-1);
+  font-family: var(--mc-font-ui);
+}
+.mc-lens-seg { display: flex; gap: 2px; }
+.mc-lens-btn,
+.mc-lens-clear {
+  font: inherit;
+  font-size: 12px;
+  padding-block: 3px;
+  padding-inline: 9px;
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  background: transparent;
+  color: var(--mc-text-2);
+  cursor: pointer;
+}
+.mc-lens-btn:hover,
+.mc-lens-clear:hover { background: var(--mc-bg-inbox); }
+.mc-lens-btn[data-on] {
+  background: var(--mc-text-1);
+  color: var(--mc-bg-stage);
+}
+.mc-lens-clear {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 4px;
+}
+.mc-lens-btn:focus-visible,
+.mc-lens-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--mc-focus-ring);
+}
+
+/* ---- the answer popover ------------------------------------------------------ */
+
+.mc-bubble-layer {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--mc-z-floor-chrome) + 1);
+  pointer-events: none;
+}
+.mc-bubble-pop {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: auto;
+  pointer-events: auto;
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-2);
+  color: var(--mc-text-1);
+}
+/* The content box: carries the UI's direction (the popover stays left to right). */
+.mc-bubble-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-block-size: 0;
+  border-inline-start: 4px solid var(--cth-lilac);
+  text-align: start;
+}
+.mc-bubble-pop:focus-visible { outline: none; box-shadow: var(--mc-elev-2), var(--mc-focus-ring); }
+.mc-bubble-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 10px 6px;
+  background: var(--cth-lilac-light);
+  font-family: var(--mc-font-head);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mc-bubble-title { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-bubble-close {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--mc-text-2);
+  padding: 3px;
+  cursor: pointer;
+  border-radius: var(--mc-radius-1);
+}
+.mc-bubble-close:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-bubble-body { padding: 8px; min-block-size: 0; }
+.mc-bubble-muted { margin: 0; color: var(--mc-text-3); font-size: 12.5px; }
+
+/* ---- the plan ribbon --------------------------------------------------------- */
+
+.mc-plan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 10px;
+  background: var(--mc-bg-inbox);
+  box-shadow: var(--mc-elev-0);
+  font-size: 12.5px;
+  color: var(--mc-text-1);
+  min-inline-size: 0;
+}
+.mc-plan-title { font-weight: 700; white-space: nowrap; }
+.mc-plan-subject {
+  color: var(--mc-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-inline-size: 28%;
+}
+.mc-plan-segs {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+  max-inline-size: 520px;
+  min-inline-size: 60px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mc-plan-seg-item { flex: 1; display: flex; }
+.mc-plan-seg {
+  flex: 1;
+  block-size: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--fc-plan-seg, var(--mc-divider));
+  opacity: 0.35;
+  cursor: pointer;
+}
+.mc-plan-seg[data-done] { opacity: 1; }
+.mc-plan-seg:disabled { cursor: default; }
+.mc-plan-seg:not(:disabled):hover { opacity: 0.7; }
+.mc-plan-seg[data-done]:not(:disabled):hover { opacity: 0.85; }
+.mc-plan-seg:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-plan-count { font-family: var(--cth-font-mono, monospace); font-size: 12px; white-space: nowrap; }
+.mc-plan-open {
+  margin-inline-start: auto;
+  font: inherit;
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--mc-text-3);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mc-plan-open:hover { color: var(--mc-text-1); }
+.mc-plan-open:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-floor-chip { transition: none; }
+}

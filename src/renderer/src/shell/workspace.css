@@ -1,0 +1,787 @@
+/* The agent workspace (blueprint 3.4) and the mini floor tile. Logical
+   properties only: the shell mirrors in Arabic by the document direction. */
+
+/* ---- the workspace ------------------------------------------------------ */
+
+.mc-ws {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-1);
+}
+
+.mc-ws-head {
+  height: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 14px;
+  border-block-end: 1px solid var(--mc-divider);
+}
+
+.mc-ws-portrait {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--cth-ink-300);
+}
+
+.mc-ws-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mc-ws-line1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mc-ws-name {
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-section);
+  line-height: var(--mc-lh-section);
+  font-weight: 700;
+  color: var(--mc-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.mc-ws-project {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 220px;
+  padding-inline: 8px;
+  border-radius: var(--mc-radius-1);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  font-size: var(--mc-fs-caption);
+  line-height: 18px;
+  color: var(--mc-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-ws-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-3);
+}
+.mc-ws-sep::before { content: '\00B7'; }
+
+.mc-ws-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: default;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-ws-engine:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+.mc-ws-context { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+/* Floats are portalled to the body so the mini floor tile never covers them. */
+.mc-ws-float {
+  position: fixed;
+  z-index: var(--mc-z-inbox-float);
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-2);
+}
+.mc-ws-facts { width: 420px; max-width: calc(100vw - 24px); }
+
+.mc-ws-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.mc-ws-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  background: var(--mc-bg-sheet);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  color: var(--mc-text-1);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mc-ws-act[data-compact] { width: 28px; padding-inline: 0; justify-content: center; }
+.mc-ws-act[data-danger] { color: var(--mc-danger-ink); }
+.mc-ws-act:hover:not(:disabled) { background: var(--mc-bg-stage); }
+.mc-ws-act:disabled { opacity: 0.5; cursor: default; }
+.mc-ws-act:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-ws-act-icon { display: inline-flex; line-height: 0; }
+
+.mc-ws-menu {
+  min-width: 200px;
+  padding-block: 4px;
+  display: flex;
+  flex-direction: column;
+}
+.mc-ws-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-inline: 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  color: var(--mc-text-1);
+  text-align: start;
+  cursor: pointer;
+}
+.mc-ws-menu-item[data-danger] { color: var(--mc-danger-ink); }
+.mc-ws-menu-item:hover:not(:disabled),
+.mc-ws-menu-item:focus-visible { outline: none; background: var(--mc-bg-stage); }
+.mc-ws-menu-item:disabled { opacity: 0.5; cursor: default; }
+.mc-ws-menu-sep { height: 1px; margin-block: 4px; background: var(--mc-divider); }
+
+.mc-ws-now {
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 14px;
+  background: var(--mc-bg-inbox);
+  border-block-end: 1px solid var(--mc-divider);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+  min-width: 0;
+}
+.mc-ws-ticket {
+  flex-shrink: 0;
+  padding-inline: 6px;
+  border-radius: var(--mc-radius-1);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-meta);
+  color: var(--mc-text-1);
+}
+.mc-ws-now-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-ws-now-age { flex-shrink: 0; color: var(--mc-text-3); }
+
+.mc-ws-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.mc-ws-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.mc-ws-panel[hidden] { display: none; }
+.mc-ws-panel:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--mc-focus-width) var(--mc-focus); }
+/* The terminal stays left to right whatever the app's language. */
+.mc-ws-term { flex: 1; min-height: 0; display: flex; direction: ltr; }
+.mc-ws-panel-term { overflow: hidden; }
+
+/* The chat pane beside the terminal (ChatPane.tsx): the terminal on the start
+   side, the readable chat about 40% wide. Stacked under it when narrow. */
+.mc-ws-split { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.mc-ws-split[data-compact="true"] { flex-direction: column; }
+.mc-ws-split > .mc-ws-term { min-width: 0; }
+.mc-chat-pane {
+  flex: 0 0 40%;
+  min-width: 280px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-inline-start: 1px solid var(--cth-ink-300);
+}
+.mc-ws-split[data-compact="true"] > .mc-chat-pane {
+  flex-basis: 45%;
+  min-width: 0;
+  border-inline-start: 0;
+  border-top: 1px solid var(--cth-ink-300);
+}
+
+/* The status header pinned over the chat (ChatStatusHeader.tsx): two or three
+   compact lines. Logical properties only, so it mirrors with the UI; Arabic
+   runs fall through to the bundled Arabic face. The pill's dot is the desk light. */
+.mc-chat-status {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 12px 8px;
+  background: var(--mc-bg-inbox);
+  border-block-end: 1px solid var(--mc-divider);
+  font-family: "Inter", var(--mc-font-arabic);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mc-text-2);
+  min-width: 0;
+}
+.mc-chat-status-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mc-chat-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 7px 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--mc-text-1);
+}
+.mc-chat-pill-dot { inline-size: 7px; block-size: 7px; border-radius: 50%; }
+.mc-chat-status[data-status="working"] .mc-chat-pill-dot,
+.mc-chat-status[data-status="thinking"] .mc-chat-pill-dot { animation: mc-chat-led 1.6s ease-in-out infinite; }
+@keyframes mc-chat-led { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .mc-chat-pill-dot { animation: none !important; } }
+.mc-chat-status-name { font-weight: 600; color: var(--mc-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mc-chat-status-model { flex-shrink: 0; color: var(--mc-text-3); font-size: 11px; }
+.mc-chat-status-tool { margin-inline-start: auto; flex-shrink: 0; color: var(--mc-text-2); font-style: italic; }
+.mc-chat-status-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--mc-text-1);
+  text-align: start;
+  cursor: pointer;
+}
+.mc-chat-status-card:hover .mc-chat-status-title { text-decoration: underline; }
+.mc-chat-status-card:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--mc-focus, var(--cth-sky)); border-radius: 3px; }
+.mc-chat-status-key {
+  flex-shrink: 0;
+  padding-inline: 5px;
+  border-radius: var(--mc-radius-1);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+}
+.mc-chat-status-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-chat-status-stage {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mc-chat-status-ago { color: var(--mc-text-3); }
+.mc-chat-status-bar {
+  display: inline-block;
+  inline-size: 56px;
+  block-size: 3px;
+  border-radius: 2px;
+  background: var(--mc-divider);
+  overflow: hidden;
+}
+.mc-chat-status-bar > span { display: block; block-size: 100%; background: var(--mc-status-working); }
+.mc-chat-status-reason {
+  color: var(--mc-status-blocked);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-chat-status-team { color: var(--mc-text-3); font-size: 11px; }
+
+/* An update's opening status line ("**Testing** · MD-12 · 3/7") as a chip row. */
+.mc-chat-statusline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 4px;
+  font-family: var(--cth-font-ui), var(--mc-font-arabic);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--cth-ink-500);
+}
+.mc-chat-statusline-stage {
+  padding-inline: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mc-status-working) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mc-status-working) 45%, transparent);
+  font-weight: 600;
+  color: var(--cth-ink-900);
+}
+.mc-chat-statusline-part { min-width: 0; overflow-wrap: anywhere; }
+.mc-chat-statusline-part + .mc-chat-statusline-part::before { content: "·"; margin-inline-end: 6px; color: var(--cth-ink-300); }
+
+/* The chat itself (HistoryView variant="chat"). Sides are logical: the person's
+   bubbles on the inline-end, the agent's cards on the inline-start, mirrored with
+   the UI. The text INSIDE carries its own dir per block (markdown/contentDir.ts),
+   so the side never decides how a sentence reads.
+   Type: Inter for Latin, IBM Plex Sans Arabic (bundled, fonts.css) for every
+   Arabic run whatever the UI language; Inter has no Arabic glyphs, so each run
+   falls through to the right face. Arabic blocks a step larger and taller. */
+.mc-chat-pane [data-history-view] {
+  padding-block: 8px 12px;
+  font-family: "Inter", var(--mc-font-arabic);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--cth-ink-900);
+}
+.mc-chat-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin: 8px 10px;
+  min-width: 0;
+}
+.mc-chat-msg[data-side="end"] { align-items: flex-end; }
+.mc-chat-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-inline: 4px;
+  font-family: var(--cth-font-ui);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--cth-ink-500);
+}
+.mc-chat-who { font-weight: 600; color: var(--cth-ink-700); }
+.mc-chat-clock {
+  font-family: var(--cth-font-ui);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cth-ink-500);
+  white-space: nowrap;
+}
+.mc-chat-bubble, .mc-chat-card {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  text-align: start;
+}
+.mc-chat-bubble {
+  max-width: 85%;
+  padding: 7px 12px 8px;
+  background: var(--cth-sky-light);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cth-sky) 35%, transparent);
+  border-radius: 10px;
+  border-end-end-radius: 3px;
+}
+.mc-chat-card {
+  max-width: 100%;
+  padding: 8px 12px 10px;
+  background: var(--cth-paper-100);
+  box-shadow: inset 0 0 0 1px var(--cth-ink-100);
+  border-radius: 10px;
+  border-end-start-radius: 3px;
+}
+/* A long prompt folds to about twelve lines, fading out, until "Show more". */
+.mc-chat-body[data-clamped="true"] {
+  max-height: calc(12 * 1.7em);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+.mc-chat-more {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 600 12px/18px var(--cth-font-ui);
+  color: var(--cth-sky);
+  cursor: pointer;
+}
+.mc-chat-more:hover { text-decoration: underline; }
+.mc-chat-cut { display: block; margin-top: 4px; font-size: 11px; color: var(--cth-ink-500); }
+
+/* Markdown inside the chat: the card renderer, with chat spacing and type. */
+.mc-chat-pane .cth-md-card p { margin: 0.6em 0; }
+.mc-chat-pane .cth-md-card [dir="rtl"]:is(p, li, h1, h2, h3, h4, h5, h6, dd, dt) {
+  font-size: 1.07em;
+  line-height: 1.85;
+}
+/* No compounding: a paragraph inside an Arabic item or quote keeps the item's size. */
+.mc-chat-pane .cth-md-card :is(li, blockquote, td, th) [dir="rtl"] { font-size: inherit; }
+/* Lists: the indent sits on the ITEM, against its own dir, so an Arabic item in
+   an English list (or the reverse) still has room for its marker. */
+.mc-chat-pane .cth-md-card :is(ul, ol) { padding-inline-start: 0; margin: 0.5em 0; }
+.mc-chat-pane .cth-md-card li { margin-inline-start: 22px; margin-block: 2px; }
+.mc-chat-pane .cth-md-card :is(code, pre) { font-family: var(--cth-font-mono); }
+.mc-chat-pane .cth-md-card pre { font-size: 12.5px; line-height: 1.5; }
+/* Tables: zebra rows, and they scroll sideways inside the card rather than widening it. */
+.mc-chat-pane .cth-md-card table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.6em 0;
+}
+.mc-chat-pane .cth-md-card :is(th, td) { padding: 4px 9px; text-align: start; font-size: 0.92em; }
+.mc-chat-pane .cth-md-card tbody tr:nth-child(even) { background: color-mix(in srgb, var(--cth-cream-200) 70%, transparent); }
+
+/* Tool calls and app prompts: one quiet folded line, opened in place. */
+.mc-chat-tools, .mc-chat-app { margin: 4px 10px; min-width: 0; }
+.mc-chat-fold {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding-block: 3px;
+  padding-inline: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 12px/18px var(--cth-font-ui);
+  color: var(--cth-ink-500);
+  text-align: start;
+  cursor: pointer;
+}
+.mc-chat-fold:hover { background: var(--cth-cream-200); color: var(--cth-ink-700); }
+.mc-chat-fold:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--mc-focus, var(--cth-sky)); }
+.mc-chat-chev { flex-shrink: 0; display: inline-block; transition: transform 120ms ease; }
+.mc-chat-chev:dir(rtl) { transform: scaleX(-1); }
+[data-open="true"] > .mc-chat-fold .mc-chat-chev { transform: rotate(90deg); }
+.mc-chat-fold-label { flex-shrink: 0; font-weight: 600; }
+.mc-chat-fold-names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* LTR text (names, commands) lined up on the UI's start side, not its own. */
+  text-align: match-parent;
+}
+.mc-chat-fold .mc-chat-clock { flex-shrink: 0; margin-inline-start: auto; }
+.mc-chat-tools-list {
+  list-style: none;
+  margin: 2px 0 4px;
+  padding-block: 0;
+  padding-inline: 18px 4px;
+  border-inline-start: 2px solid var(--cth-ink-100);
+  margin-inline-start: 10px;
+}
+.mc-chat-tools-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--cth-ink-500);
+}
+.mc-chat-tool-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--cth-font-mono);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* LTR text (names, commands) lined up on the UI's start side, not its own. */
+  text-align: match-parent;
+}
+.mc-chat-app-body {
+  margin: 2px 0 4px;
+  margin-inline-start: 10px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--cth-ink-700);
+  border-inline-start: 2px solid var(--cth-ink-100);
+}
+
+/* The private notes: a sheet from the header's ⋯ (office cleanup; a tab before). */
+.mc-ws-notes {
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+.mc-ws-notes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mc-ws-notes h3 {
+  margin: 0;
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-section);
+  line-height: var(--mc-lh-section);
+  color: var(--mc-text-1);
+}
+.mc-ws-notes textarea {
+  min-height: 160px;
+  padding: 8px 10px;
+  border: 0;
+  resize: none;
+  background: var(--mc-bg-stage);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-small);
+  line-height: 1.6;
+  color: var(--mc-text-1);
+  text-align: start;
+}
+.mc-ws-notes textarea:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-ws-notes p { margin: 0; font-size: var(--mc-fs-caption); color: var(--mc-text-3); }
+
+/* ---- History: the conversation, or the tool-call traces ------------------- */
+
+.mc-ws-histmode {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  box-shadow: 0 1px 0 var(--mc-divider);
+}
+.mc-ws-histmode-btn {
+  height: 24px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--mc-radius-pill);
+  background: transparent;
+  color: var(--mc-text-2);
+  font: inherit;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  cursor: pointer;
+}
+.mc-ws-histmode-btn:hover { background: var(--mc-bg-stage); }
+.mc-ws-histmode-btn[aria-pressed="true"] { background: var(--mc-text-1); color: var(--mc-bg-stage); }
+.mc-ws-histmode-btn:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+/* ---- the manager's Plan tab (PlanPage.tsx, office cleanup Task 6) ---------- */
+.mc-plan-page { display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 24px; }
+.mc-plan-page-sec { display: flex; flex-direction: column; gap: 8px; }
+.mc-plan-page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.mc-plan-page-head h3 {
+  margin: 0;
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-section);
+  line-height: var(--mc-lh-section);
+  color: var(--mc-text-1);
+}
+.mc-plan-page-subject { min-width: 0; color: var(--mc-text-2); font-size: var(--mc-fs-small); overflow-wrap: anywhere; }
+.mc-plan-page-count { margin-inline-start: auto; color: var(--mc-text-3); font-size: var(--mc-fs-caption); }
+.mc-plan-page-source,
+.mc-plan-page-none { margin: 0; color: var(--mc-text-3); font-size: var(--mc-fs-caption); line-height: var(--mc-lh-caption); }
+.mc-plan-page .mc-view-empty { flex: 0 0 auto; padding-block: 16px; }
+
+.mc-plan-steps, .mc-plan-wait { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.mc-plan-step {
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--mc-radius-1);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  border-inline-start: 3px solid var(--mc-plan-state, var(--mc-divider));
+}
+.mc-plan-step[data-state="doing"] { --mc-plan-state: var(--mc-status-working); }
+.mc-plan-step[data-state="blocked"] { --mc-plan-state: var(--mc-status-blocked); }
+.mc-plan-step[data-state="done"] { --mc-plan-state: var(--mc-status-done); }
+.mc-plan-step-n { flex: 0 0 auto; min-inline-size: 20px; color: var(--mc-text-3); font-size: var(--mc-fs-small); text-align: end; }
+.mc-plan-step-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mc-plan-step-text { margin: 0; color: var(--mc-text-1); font-size: var(--mc-fs-small); line-height: var(--mc-lh-small); overflow-wrap: anywhere; }
+.mc-plan-step-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--mc-text-2);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+}
+.mc-plan-step-state { font-weight: 700; color: var(--mc-plan-state, var(--mc-text-2)); }
+.mc-plan-step-k { color: var(--mc-text-3); }
+.mc-plan-step-dim { color: var(--mc-text-3); }
+.mc-plan-step-card {
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  color: var(--mc-text-1);
+  font: inherit;
+  font-family: var(--mc-font-mono);
+  cursor: pointer;
+}
+.mc-plan-step-card:hover { background: var(--mc-bg-stage); }
+.mc-plan-step-card:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+.mc-plan-wait-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--mc-radius-1);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  border-inline-start: 3px solid var(--mc-status-waiting);
+}
+.mc-plan-wait-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--mc-fs-small); line-height: var(--mc-lh-small); }
+.mc-plan-wait-kind { color: var(--mc-text-1); }
+.mc-plan-wait-what { color: var(--mc-text-2); overflow-wrap: anywhere; }
+.mc-plan-wait-row .mc-ws-act { flex: 0 0 auto; }
+
+/* board.md, folded at the end: readable text (body font, wrapped), not code. */
+.mc-plan-board { border-block-start: 1px solid var(--mc-divider); padding-block-start: 8px; }
+.mc-plan-board > summary {
+  cursor: pointer;
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+  color: var(--mc-text-2);
+}
+.mc-plan-board > summary:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-plan-board-text {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--mc-radius-1);
+  background: var(--mc-bg-stage);
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-body);
+  color: var(--mc-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+/* ---- the mini floor: the SAME floor box, smaller (never re-parented) ----- */
+/* Only on the Terminal tab (office cleanup, audit F6; rules in miniTile.ts).
+   Its corners are the terminal area's, never the stage's: Stage sets
+   --mc-term-bs/-be/-is/-ie to the area's insets in the stage body, so the tile
+   stays off an open chat pane and the message box in either direction. From
+   the area's bottom it keeps --mc-mini-bottom (about six terminal rows) clear,
+   so the engine's own input box at the terminal's foot stays in view; with no
+   live terminal there is no input box and it sits in the very corner. Off that tab, or
+   folded, the box keeps the tile's size and parent and is only hidden
+   ([data-hidden], shell.css); folded, a chip in the same corner brings it back. */
+
+/* The --mc-term-* defaults: the header + tabs above, nothing beside (Stage overrides them inline). */
+.mc-stage-body {
+  --mc-mini-gap: 12px;
+  --mc-mini-bottom: 104px;
+  --mc-term-bs: 164px;
+  --mc-term-be: 0px;
+  --mc-term-is: 0px;
+  --mc-term-ie: 0px;
+}
+
+.mc-stage-floor[data-mini] {
+  inset: auto;
+  width: 320px;
+  height: 240px;
+  z-index: calc(var(--mc-z-floor-chrome) + 1);
+  box-shadow: var(--mc-elev-2);
+}
+.mc-stage-floor[data-mini][data-corner="top-end"] { inset-block-start: calc(var(--mc-term-bs) + var(--mc-mini-gap)); inset-inline-end: calc(var(--mc-term-ie) + var(--mc-mini-gap)); }
+.mc-stage-floor[data-mini][data-corner="top-start"] { inset-block-start: calc(var(--mc-term-bs) + var(--mc-mini-gap)); inset-inline-start: calc(var(--mc-term-is) + var(--mc-mini-gap)); }
+.mc-stage-floor[data-mini][data-corner="bottom-end"] { inset-block-end: calc(var(--mc-term-be) + var(--mc-mini-bottom)); inset-inline-end: calc(var(--mc-term-ie) + var(--mc-mini-gap)); }
+.mc-stage-floor[data-mini][data-corner="bottom-start"] { inset-block-end: calc(var(--mc-term-be) + var(--mc-mini-bottom)); inset-inline-start: calc(var(--mc-term-is) + var(--mc-mini-gap)); }
+.mc-stage-floor[data-dragging] { cursor: grabbing; opacity: 0.9; }
+
+/* No live terminal (no session, or the agent is in focus mode): the panel's message takes the area. The tile goes
+   to the very corner (no engine input box to keep clear) and the message centres in the width the tile leaves on its
+   side, so the tile never covers it. The panel follows the page direction, like the corners. */
+.mc-stage-body:has(.mc-ws-panel-term:not([hidden]) > .mc-view-empty) { --mc-mini-bottom: var(--mc-mini-gap); }
+.mc-stage-body:has(> .mc-stage-floor[data-mini]:not([data-hidden])[data-corner$="-end"]) .mc-ws-panel-term > .mc-view-empty {
+  padding-inline-end: calc(320px + 2 * var(--mc-mini-gap));
+}
+.mc-stage-body:has(> .mc-stage-floor[data-mini]:not([data-hidden])[data-corner$="-start"]) .mc-ws-panel-term > .mc-view-empty {
+  padding-inline-start: calc(320px + 2 * var(--mc-mini-gap));
+}
+
+/* Inside the tile's top corner. The parent selector outranks .cth-tip's position: relative (global.css), which
+   otherwise put the button in the flow under the tile. */
+.mc-stage-floor .mc-mini-fold {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-1);
+  color: var(--mc-text-2);
+  cursor: pointer;
+}
+.mc-mini-fold:hover { color: var(--mc-text-1); }
+.mc-mini-fold:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+.mc-mini-chip {
+  position: absolute;
+  z-index: calc(var(--mc-z-floor-chrome) + 1);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--mc-radius-pill);
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-2);
+  color: var(--mc-text-2);
+  font: inherit;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  cursor: pointer;
+}
+.mc-mini-chip:hover { color: var(--mc-text-1); }
+.mc-mini-chip:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-mini-chip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mc-status-working); }
+.mc-mini-chip[data-corner="top-end"] { inset-block-start: calc(var(--mc-term-bs) + var(--mc-mini-gap)); inset-inline-end: calc(var(--mc-term-ie) + var(--mc-mini-gap)); }
+.mc-mini-chip[data-corner="top-start"] { inset-block-start: calc(var(--mc-term-bs) + var(--mc-mini-gap)); inset-inline-start: calc(var(--mc-term-is) + var(--mc-mini-gap)); }
+.mc-mini-chip[data-corner="bottom-end"] { inset-block-end: calc(var(--mc-term-be) + var(--mc-mini-bottom)); inset-inline-end: calc(var(--mc-term-ie) + var(--mc-mini-gap)); }
+.mc-mini-chip[data-corner="bottom-start"] { inset-block-end: calc(var(--mc-term-be) + var(--mc-mini-bottom)); inset-inline-start: calc(var(--mc-term-is) + var(--mc-mini-gap)); }
+
+.mc-mini-catch {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  font: inherit;
+}
+.mc-mini-catch:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-mini-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 8px;
+  background: var(--mc-bg-sheet);
+  box-shadow: 0 -1px 0 var(--mc-divider);
+  font-size: var(--mc-fs-meta);
+  line-height: var(--mc-lh-meta);
+  color: var(--mc-text-2);
+  text-align: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-stage-floor[data-dragging] { opacity: 1; }
+}

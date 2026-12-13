@@ -1,0 +1,2935 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { floorPowerPreference, recordFloorRenderer, graphicsStatusOnce, currentRendererName } from '../graphicsProbe';
+import { Application, Container, Graphics, Ticker, Texture } from 'pixi.js';
+// PixiJS uses new Function() internally, blocked by Electron CSP — this patches it.
+import 'pixi.js/unsafe-eval';
+import { useStore, type Agent } from '@/store/store';
+import { TiledMapRenderer } from './TiledMapRenderer';
+import { Camera } from './Camera';
+import { Character, paintCup } from './Character';
+import { DeskScreen } from './DeskScreen';
+import { MessageEnvelope, type MessageAct } from './MessageEnvelope';
+import { hexToNumber, DEFAULT_CHARACTER, castMemberFor } from './cast';
+import { subscribeAvatars } from './avatarRegistry';
+import { subscribeAccounts, swatchForAgent } from '@/store/accountColors';
+import { accountHexNumber } from '@shared/accountColors';
+
+import { isCustomAvatarId } from '@shared/avatars';
+import { waitsOnHuman, openQuestion } from '@shared/humanAsk';
+import { askerOf } from '@shared/askMeBadge';
+import { isSoftwareRenderer } from '@shared/graphicsMode';
+import { isProjectColor, type ProjectColor } from '@shared/projects';
+import { parseTasks, readTaskLedger, ticketOf, type HiveTask, type HumanQA } from '@/store/taskLedger';
+import type { WorkCard } from '@shared/cardProgress';
+import { workCardView } from './workCardView';
+import { agentStatusWord, statusWordKey } from '@/shell/agentStatusWord';
+import { speakAgent } from '@/shell/agentVoice';
+import { configLayout } from '@/store/config';
+import { isRtlLanguage } from '@/i18n';
+import { costToday } from '@/views/fleet/fleetModel';
+import { openFleetTab } from '@/views/fleet/fleetTab';
+import { useAppTheme, type AppTheme } from '@/design/theme';
+import {
+  costFigure, cssRect, deskGlow, floorMotion, floorStatus, glowRings, inTeam, focusAlpha, missionRoute,
+  parseFloorLens, questionHeadline, rugRects, screenColor, screenMotif, screenOff, thoughtsMuted,
+  deskLed, deskLedSpot, ledPulseAlpha,
+  type DeskGlow, type FloorLens, type FloorMotion, type HotspotKind, type Rect
+} from './floorGlow';
+import {
+  ambientTint, daylight, daylightKey, daylightMode, PLAIN_DAY, shadowPose, spillAlpha, tintColor,
+  type Daylight, type DaylightMode
+} from './daylight';
+import { bossWall, planManagerSwap, wallSize, type WallTile } from './bossWall';
+import { deskProps, deskPropsKey } from './deskProps';
+import { pickSoloLine, pickExchange, type BreakSpot } from './cafeteriaLines';
+import { colors, accentByName, mcStatusColor, type McStatus, type McTheme } from '@/design/tokens';
+import { FloorEdge } from './FloorEdge';
+import { fitRect, OFFICE_FLOOR } from './framing';
+import { resolveThemeMap, themeTilesetUrls, nightTintFor, NIGHT_TINT_COLOR } from './themeLoader';
+import { OFFICE_THEME } from './themeRegistry';
+import {
+  installContextLossRecovery, planInitFailure, DEFAULT_MAX_INIT_RETRIES
+} from './glRecovery';
+import type { Tile, Facing, ErrandKind, ErrandSpot } from './themeRegistry';
+import { currentSeason, subscribeSeason } from '@/design/season';
+import { planHalloween } from './seasonPlan';
+import { SeasonDecor } from './SeasonDecor';
+import { findPath } from './pathfinding';
+import { claimSeatIndex, mayLeaveDesk, researchRunning } from './secretaryFloor';
+import { useMeetings } from '@/views/chat/meetings';
+import { createPrayerFloor, prayerGlyph, type PrayerFloor } from './prayerFloor';
+import { resolveRecipe } from './portraitArt';
+import { CHEER_MIN_BUSY_MS, ERRAND_THOUGHTS, SUCK_UP_KEYS, GOSSIP_KEYS, CHEER_KEYS, liveActivity } from './floorModel';
+import { floorPaused, applyFloorPause, drawOnceWhilePaused, drawSettledWhilePaused, FLOOR_MAX_FPS } from './floorPause';
+
+/** The Pixi colour of the provider account an agent spends from (null: an engine with no limits). */
+function accountColorOf(agent: { id: string; provider?: string; command?: string }): number | null {
+  const s = swatchForAgent(agent);
+  return s ? accountHexNumber(s) : null;
+}
+
+// The map, tileset atlases, desk-claim order, errand spots, coffee-economy
+// tiles, prop anchors, monitor gids and palette all come from OFFICE_THEME
+// (see themeRegistry.ts / themeLoader.ts).
+
+/** A cafeteria break in progress for one agent — set by the coffee-break
+ *  director, cleared when the agent leaves or gets pulled back to work. */
+interface CafeChat {
+  lines: readonly string[];        // alternating beats: even = initiator, odd = partner
+  partnerId: string;
+  idx: number;                     // next beat to speak
+  beat: number;                    // seconds until the next beat
+}
+
+interface CafeBreak {
+  spotIdx: number;                 // index into cafeSpots
+  phase: 'walking' | 'lingering';
+  timer: number;                   // walking → elapsed watchdog; lingering → countdown
+  quipTimer: number;               // until the next solo quip swap
+  chat?: CafeChat;                 // set on the conversation's initiator
+  chattingWith?: string;           // set on the partner: stays put & stays quiet
+}
+
+/** An idle errand in progress for one agent. */
+interface ErrandRun {
+  phase: 'walking' | 'doing';
+  timer: number;
+  idx: number; // into ERRAND_SPOTS
+}
+
+/** One leg of the coffee economy: fetch a clean mug from the sideboard, brew
+ *  at the counter machine, (later) wash at the sink and rack the mug again. */
+interface CoffeeRun {
+  phase: 'toTray' | 'taking' | 'toMachine' | 'brewing' | 'toSink' | 'washing' | 'toTrayBack' | 'placing';
+  timer: number;
+}
+
+
+interface Runtime {
+  character: Character;
+  seatIndex: number | null;
+  waitTile: Tile;
+  charName: string;
+  prevStatus?: string;
+  prevAction?: string;
+  prevCarrying?: string;
+  prevPrompt?: string;
+  brk?: CafeBreak;
+  /** This desk's monitor overlay — lit while its agent is seated. */
+  screen?: DeskScreen;
+  /** Walking a fresh coffee from the break room home to the desk. */
+  cupCarryHome?: boolean;
+  err?: ErrandRun;
+  run?: CoffeeRun;
+  /** When the current busy stretch (working/thinking/compacting) began. */
+  busySince?: number;
+  /** The home desk in map px (its monitor's screen, else the seat tile): where
+   *  the mission floor's status glow and project outline are drawn. */
+  homeRect: { x: number; y: number; w: number; h: number };
+  /** Desk props (deskProps.ts): one Graphics per desk, redrawn when its key changes. */
+  props?: Graphics;
+  propsKey?: string;
+  /** When the agent last stopped being busy (for a tidied desk after a long idle). */
+  idleSince?: number;
+  /** The desk's click target (screen + seat), under the characters: a click on an empty-looking desk reaches its agent. */
+  hit?: Graphics;
+  /** The desk light (floorGlow.deskLed): its own Graphics, never tinted by the daylight ambient. */
+  led?: Graphics;
+  ledKey?: string;
+  /** The light breathes (working, full motion): onTick moves its alpha. */
+  ledPulse?: boolean;
+}
+
+/** One floor hotspot for the DOM chips ('mc:floor-hotspots'), CSS px in the floor container. */
+interface FloorHotspot {
+  kind: HotspotKind; x: number; y: number; w: number; h: number;
+  /** 'team' pennants: the project's id, name and colour. */
+  id?: string; label?: string; color?: string;
+}
+
+/** A project as the project lens reads it. */
+interface LensProject { id: string; name: string; members: string[]; color?: ProjectColor }
+
+/** The floor container the hotspot and bubble coordinates are measured in:
+ *  the shared edge's box (FloorEdge.tsx), which fills the floor's slot. */
+function floorOffset(host: HTMLElement): { x: number; y: number } {
+  const edge = host.closest('[data-floor-edge]') ?? host;
+  const hr = host.getBoundingClientRect();
+  const er = edge.getBoundingClientRect();
+  return { x: hr.left - er.left, y: hr.top - er.top };
+}
+
+// The floor's words (cheer, errand, suck-up and gossip lines, the thought-cloud text) live in
+// floorModel.ts (moved out 9 Dec 2026, plan part 2.3).
+
+/** Load a texture via an <img> element. Unlike Pixi's Assets.load(), this
+ *  handles extension-less data: URLs (Vite inlines small assets like the a5
+ *  tileset as base64), which the Assets resolver fails to type-detect. */
+function loadTexture(url: string): Promise<Texture> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const tex = Texture.from(img);
+      tex.source.scaleMode = 'nearest';
+      resolve(tex);
+    };
+    img.onerror = () => reject(new Error('failed to load ' + url.slice(0, 40)));
+    img.src = url;
+  });
+}
+
+/** The office floor: the default office, drawn with Pixi inside the shared edge. */
+export function OfficeFloor() {
+  const { t, i18n } = useTranslation();
+  const activity = (a: Agent, fallback = ''): string => liveActivity(a, fallback, t);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  // Mission layout: the edge hugs the office art and the stage shows round it (FloorEdge hug).
+  const [hug, setHug] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const off = window.cth.onConfigChanged?.((c) => { if (live) setHug(configLayout(c) === 'mission'); });
+    void window.cth.getConfig?.().then((c) => { if (live) setHug(configLayout(c) === 'mission'); }).catch(() => {});
+    return () => { live = false; if (typeof off === 'function') off(); };
+  }, []);
+  // Inside the shared edge (FloorEdge.tsx) the canvas is only as big as the office's floor
+  // (its art box, inside its own wall), fitted and centred; the rest is the floor's background.
+  const appRef = useRef<Application | null>(null);
+  const mountIdRef = useRef(0);
+  // Bumped when the WebGL context is evicted; a dep of the effect below, so the
+  // whole scene is torn down and rebuilt through the existing mount path rather
+  // than through a second, parallel recovery routine.
+  const [glGeneration, setGlGeneration] = useState(0);
+  // Retries spent on an init that could not GET a context (see glRecovery.ts).
+  // A ref, not state: the budget has to survive the rebuilds it schedules, which
+  // re-run the effect below and would reset anything scoped to it.
+  const initRetriesRef = useRef(0);
+
+  // Is the floor actually on screen? A fullscreen terminal or file editor covers
+  // it completely, and a hidden window shows nothing at all — but the Pixi ticker
+  // went on running the whole scene regardless: every character, thought cloud,
+  // coffee run and envelope animating, and the renderer drawing every frame, into
+  // pixels nobody can see. On a floor of twenty agents that is the app's single
+  // largest continuous cost, and users who live in the fullscreen terminal (the
+  // normal way to work with one agent) paid it 100% of the time.
+  //
+  // Stop the ticker instead of unmounting: the WebGL context, textures and the
+  // whole scene graph stay alive, so coming back out of fullscreen is instant
+  // rather than a full reload.
+  //
+  // A paused floor resumes where it left off. Two things make that true, and it is
+  // worth being precise because the obvious claim — "nothing here reads wall-clock
+  // time" — is FALSE: Date.now() is read for the aura/coffee timers and for the
+  // busy/cheer thresholds. The first sits inside onTick, so a stopped ticker freezes
+  // it along with everything else. The second runs in applyState, a store
+  // subscription that keeps firing while paused — but it only mutates sprite state
+  // that is redrawn on resume, so the worst case is a cosmetic cheer reflecting
+  // genuinely-elapsed busy time, invisible while hidden anyway.
+  //
+  // The frame delta is safe by construction: Pixi clamps elapsedMS to minFPS on
+  // start(), so a floor paused for an hour advances a few frames on resume rather
+  // than teleporting every character across the map.
+  const fullscreenAgentId = useStore((s) => s.fullscreenAgentId);
+  const ideOpen = useStore((s) => s.ideOpen);
+  const [docHidden, setDocHidden] = useState(() => document.hidden);
+  useEffect(() => {
+    const onVis = () => setDocHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+  // document.hidden never turns true here: the window keeps
+  // backgroundThrottling false for the hive's heartbeat loops, and with that
+  // Chromium reports a minimised, hidden or covered window as visible. So main
+  // tells this window when it goes off screen (src/main/windowVisibility.ts).
+  // Subscribe first, then ask: an event that lands before the answer wins, and
+  // a reload asks again, so the floor always starts from main's state.
+  const [windowHidden, setWindowHidden] = useState(false);
+  useEffect(() => {
+    let heard = false;
+    const off = window.cth.onWindowVisibility?.((v) => { heard = true; setWindowHidden(v.hidden === true); });
+    void window.cth.getWindowVisibility?.().then((v) => { if (!heard) setWindowHidden(v?.hidden === true); }).catch(() => {});
+    return () => { off?.(); };
+  }, []);
+  // A missed 'show' must not leave a frozen floor in front of the person: any
+  // pointer move, key press or resize of this window means it is on screen.
+  // Listened for only while hidden, so it costs nothing the rest of the time.
+  useEffect(() => {
+    if (!windowHidden) return;
+    const onScreen = () => setWindowHidden(false);
+    window.addEventListener('pointermove', onScreen, true);
+    window.addEventListener('keydown', onScreen, true);
+    window.addEventListener('resize', onScreen, true);
+    return () => {
+      window.removeEventListener('pointermove', onScreen, true);
+      window.removeEventListener('keydown', onScreen, true);
+      window.removeEventListener('resize', onScreen, true);
+    };
+  }, [windowHidden]);
+  const paused = floorPaused({ fullscreen: !!fullscreenAgentId, ideOpen, docHidden, windowHidden });
+  // Read inside init(), which finishes asynchronously and would otherwise start a
+  // ticker the effect below had already been asked to stop.
+  const pausedRef = useRef(paused);
+  // The scene's task board poll, so a resume can run it at once (the scene
+  // effect owns the function; null while no scene is up).
+  const taskBoardPollRef = useRef<(() => void) | null>(null);
+  // The scene's daylight refresh, so a resume catches up with the clock at once.
+  const daylightRef = useRef<(() => void) | null>(null);
+  // The app theme, for the mission floor's status colours and night tint. The
+  // scene reads the ref and is told through onThemeRef: a theme change repaints
+  // the live map in place, never rebuilds the canvas.
+  const appThemeNow = useAppTheme();
+  const themeRef = useRef<AppTheme>(appThemeNow);
+  const onThemeRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    themeRef.current = appThemeNow;
+    onThemeRef.current?.();
+  }, [appThemeNow]);
+  // A meeting in its research step: the secretary sits at its desk thinking «بيدوّر…». The scene reads the ref
+  // and is told through onResearchRef, as with the theme.
+  const researching = researchRunning(useMeetings());
+  const researchingRef = useRef(researching);
+  const onResearchRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    researchingRef.current = researching;
+    onResearchRef.current?.();
+  }, [researching]);
+  useEffect(() => {
+    pausedRef.current = paused;
+    // Both tickers: the floor's own and Pixi's Ticker.system (floorPause.ts).
+    // Before app.init() has made the floor's ticker, init() applies the state.
+    applyFloorPause([appRef.current?.ticker, Ticker.system], paused);
+    // The poll skipped its beats while paused; catch the board up now.
+    if (!paused) { taskBoardPollRef.current?.(); daylightRef.current?.(); }
+  }, [paused]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    while (host.firstChild) host.removeChild(host.firstChild);
+
+    const mountId = ++mountIdRef.current;
+    const app = new Application();
+    appRef.current = app;
+
+    const runtimes = new Map<string, Runtime>();
+    /** Prayer times in the office (prayerFloor.ts): set once the floor is built; null on a map without a musalla. */
+    let prayer: PrayerFloor | null = null;
+    const seatClaims = new Set<number>();
+    // Agent ids mid addCharacter (seat claimed, sprite frames still loading,
+    // not yet in runtimes). syncAgents runs on every store update, including
+    // the pty parser's per chunk status writes, so without this guard one agent
+    // could get addCharacter several times before the first call finished: each
+    // claimed its own seat and made its own Character, only the last landed in
+    // runtimes, and the others were orphaned with their seats drained.
+    const pendingAdds = new Set<string>();
+    // In-flight message envelopes (sender desk → recipient desk). Capped so a
+    // broadcast doesn't bury the floor in paper.
+    const envelopes: MessageEnvelope[] = [];
+    const MAX_ENVELOPES = 16;
+
+    const init = async () => {
+      const theme = OFFICE_THEME;
+      await app.init({
+        background: theme.palette.background,
+        antialias: false,
+        roundPixels: true,
+        // resolution: 1 let the OS/browser upscale the canvas on scaled and
+        // HiDPI displays (125–150% is the Windows laptop default), blurring
+        // everything — worst of all the bubble text, which is small to begin
+        // with. Render at the real device pixel density instead, floored at 2
+        // so the half-scale-supersampled bubble text stays legible even at
+        // 100% scaling. autoDensity keeps the canvas CSS size in logical px.
+        resolution: Math.max(window.devicePixelRatio || 1, 2),
+        autoDensity: true,
+        width: host.clientWidth || 800,
+        height: host.clientHeight || 600,
+        // Graphics on GPU: ask for the faster graphics card (the mode this run started with).
+        ...(await floorPowerPreference()),
+      });
+      if (mountIdRef.current !== mountId) { safeDestroy(app); return; }
+      while (host.firstChild) host.removeChild(host.firstChild);
+      host.appendChild(app.canvas);
+      recordFloorRenderer(app); // the GPU this floor really got, for Settings' Graphics line
+
+      // This canvas holds the OLDEST WebGL context in the process (it is built at
+      // startup), so it is the one Chromium evicts once enough xterm terminals —
+      // each of which takes a context via @xterm/addon-webgl — are open. Pixi
+      // reports nothing when that happens: the floor just goes blank forever.
+      // Rebuild instead. See glRecovery.ts.
+      (app as any).__glRecovery = installContextLossRecovery(app.canvas, {
+        onRebuild: () => { if (mountIdRef.current === mountId) setGlGeneration((n) => n + 1); },
+        onGiveUp: () => {
+          if (mountIdRef.current !== mountId) return;
+          host.appendChild(floorNote(t('office.gpuError')));
+        }
+      });
+
+      // Load tilesets in theme order (texture[i] lines up with map tilesets[i]).
+      const tilesetTextures = await Promise.all(
+        themeTilesetUrls(theme).map(loadTexture),
+      );
+      if (mountIdRef.current !== mountId) { safeDestroy(app); return; }
+
+      const world = new Container();
+      app.stage.addChild(world);
+
+      // The rendered floor is a smooth picture: sample it linearly, not as pixel art.
+      const backdrop = theme.backdrop
+        ? await loadTexture(theme.backdrop.url).then((tx) => { tx.source.scaleMode = 'linear'; return tx; }).catch(() => undefined)
+        : undefined;
+      if (mountIdRef.current !== mountId) { safeDestroy(app); return; }
+      const mapRenderer = new TiledMapRenderer(resolveThemeMap(theme), tilesetTextures, backdrop);
+      world.addChild(mapRenderer.getContainer());
+      const charLayer = mapRenderer.getCharacterContainer();
+      const tileCount = mapRenderer.getContainer().children.reduce(
+        (n, c) => n + ((c as Container).children?.length ?? 0), 0);
+      console.log(`[OfficeFloor] map ${mapRenderer.width}x${mapRenderer.height}, ${tileCount} tile sprites rendered`);
+
+      const camera = new Camera(world);
+      camera.setMapSize(mapRenderer.width * mapRenderer.tileSize, mapRenderer.height * mapRenderer.tileSize);
+      // Fit the art, so the outer wall meets the box's edges (themeRegistry art).
+      camera.setArt(theme.art.x, theme.art.y, theme.art.w, theme.art.h);
+      camera.setViewSize(app.screen.width, app.screen.height);
+      camera.fitToScreen();
+
+      // ─── Mission Control: the floor as a live map (blueprint 3.1, phase 5) ──
+      // Status colours on the desks, a glow layer, the night tint, question
+      // cards, lenses and hotspots. All of it waits on config.layout ===
+      // 'mission' (read below, with the rest of the live map); classic keeps
+      // today's floor and today's clicks.
+      let mission = false;
+      /** Open human questions by the agent they belong to (the inbox's rule: openQuestion + askerOf). */
+      let questions = new Map<string, { taskId: string; qIndex: number; text: string; askedAt: string }>();
+      /** The card each agent is on (main's hive:workCards, Task 2), by agent id; refreshed with the task board poll.
+       *  An id the floor has no runtime for is simply never looked up. */
+      let workCards = new Map<string, WorkCard>();
+      /** Repaint the live map; assigned once the scene below is built. */
+      let refreshLive = (): void => {};
+      /** Fed the parsed ledger by the task board poll; assigned with the live map. */
+      let onLedger = (_tasks: HiveTask[]): void => {};
+      /** A hotspot click in the mission layout goes to its view (floorGlow.missionRoute).
+       *  False in classic, or for a room without a route: the caller does today's thing. */
+      const routeMission = (kind: HotspotKind): boolean => {
+        if (!mission) return false;
+        const route = missionRoute(kind);
+        if (!route) return false;
+        const st = useStore.getState();
+        if ('view' in route) {
+          if (route.view === 'fleet') openFleetTab('triggers'); // the calendar opens Fleet > Timers
+          st.navigate({ view: route.view });
+        }
+        else if ('overlay' in route) st.openOverlay(route.overlay);
+        else {
+          const god = st.agents.find((a) => a.isGod);
+          if (!god) return false;
+          st.navigate({ view: 'workspace', agentId: god.id });
+        }
+        return true;
+      };
+
+      // ─── The boss's wall calendar → TRIGGERS ───────────────────────────────
+      // A little tear-off month page hangs on the CEO office wall. Clicking it
+      // selects Michael (the god) and opens the Command Center's TRIGGERS tab —
+      // everything that wakes the hive without you, schedules first among them.
+      // ─── Daylight (daylight.ts): the real clock's light on the floor ───────
+      // 'clock' follows the time of day, 'day' keeps the evenly lit office.
+      // Applied once a minute (below), never per frame.
+      let dayMode: DaylightMode = 'day';
+      let dl: Daylight = PLAIN_DAY;
+      /** The room's light on props drawn over the darkness layer (daylight.ts ambientTint). */
+      let ambient = 0xffffff;
+
+      const calTs = mapRenderer.tileSize;
+      const calG = new Graphics();
+      calG.eventMode = 'static';
+      calG.cursor = 'pointer';
+      calG.position.set(theme.anchors.calendar.x * calTs + 8, theme.anchors.calendar.y * calTs + 5);
+      calG.zIndex = 3 * calTs;
+      calG.on('pointertap', (ev) => {
+        ev.stopPropagation();
+        if (routeMission('calendar')) return;
+        const st = useStore.getState();
+        const god = st.agents.find((a) => a.isGod);
+        if (god) st.select(god.id);
+        st.requestCommandCenterTab('triggers');
+      });
+      // nail + ring binding above a white page with a red month header
+      calG.rect(7, -2, 2, 2).fill(0x4a3b52);                  // nail
+      calG.rect(0, 0, 16, 20).fill(0x4a3b52);                 // frame/shadow
+      calG.rect(1, 1, 14, 18).fill(0xf2ead8);                 // the page
+      calG.rect(1, 1, 14, 4).fill(0xc94f4f);                  // month banner
+      calG.rect(4, 0, 1, 2).fill(0xd8d3c4);                   // binding rings
+      calG.rect(11, 0, 1, 2).fill(0xd8d3c4);
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 5; c++) {
+          calG.rect(2 + c * 3, 7 + r * 4, 2, 2).fill(0xb8ab90); // day grid
+        }
+      }
+      calG.rect(8, 11, 2, 2).fill(0xc94f4f);                  // today, circled red
+      charLayer.addChild(calG);
+
+      // ─── The manager's wall: one status tile per agent (bossWall.ts) ───────
+      // A small dark panel beside the calendar. Mission only, hidden in the mini
+      // floor; redrawn when a status changes, and per frame only while a tile blinks
+      // for a hive message that agent just sent.
+      const wallG = new Graphics();
+      wallG.eventMode = 'none';
+      wallG.position.set(calG.x + 21, calG.y + 2);
+      wallG.zIndex = calG.zIndex;
+      charLayer.addChild(wallG);
+      let wallTiles: WallTile[] = [];
+      let wallKey = '';
+      let wallTheme: McTheme = 'light';
+      const wallBlink = new Map<string, number>();
+      const drawWall = (): void => {
+        wallG.clear();
+        if (wallTiles.length === 0) return;
+        const sz = wallSize(wallTiles.length);
+        wallG.rect(-2, -2, sz.w + 4, sz.h + 4).fill(0x3b3226);   // walnut frame
+        wallG.rect(-1, -1, sz.w + 2, sz.h + 2).fill(0x131821);   // dark glass
+        for (const tile of wallTiles) {
+          const color = tile.status === 'sleeping' ? 0x4a5160
+            : tile.status === 'ghost' ? 0x262b35
+            : mcStatusColor(tile.status as McStatus, wallTheme);
+          wallG.rect(tile.x, tile.y, tile.size, tile.size).fill(color);
+          const b = wallBlink.get(tile.id);
+          if (b !== undefined && b > 0) {
+            wallG.rect(tile.x, tile.y, tile.size, tile.size).fill({ color: 0xffffff, alpha: 0.7 * Math.abs(Math.sin(b * 9)) });
+          }
+        }
+      };
+
+      // Build the ordered seat list once: PC desks + named desks first, then
+      // conference-room chairs as overflow. Each agent claims one and stays there;
+      // they never wander off it (except when blocked, or on a coffee break).
+      const seatTiles: Tile[] = [];
+      const seatSeen = new Set<string>();
+      const addSeat = (t?: Tile) => {
+        if (!t) return;
+        const k = `${t.x},${t.y}`;
+        if (seatSeen.has(k)) return;
+        seatSeen.add(k);
+        seatTiles.push({ x: t.x, y: t.y });
+      };
+      for (const name of theme.primarySeatNames) addSeat(mapRenderer.getSpawnPoint(name));
+      // The secretary's own desk (in the manager's room), after the worker desks and before the overflow seats:
+      // only the secretary sits there (secretaryFloor.ts claimSeatIndex). -1 on a map without it.
+      const secretarySpawn = theme.secretarySeatName ? mapRenderer.getSpawnPoint(theme.secretarySeatName) : undefined;
+      if (secretarySpawn) addSeat(secretarySpawn);
+      const SECRETARY_SEAT = secretarySpawn
+        ? seatTiles.findIndex((t) => t.x === secretarySpawn.x && t.y === secretarySpawn.y)
+        : -1;
+      const seatDoor = mapRenderer.getSpawnPoint('entrance')
+        ?? { x: Math.floor(mapRenderer.width / 2), y: mapRenderer.height - 2 };
+      const addZoneSeats = (zone: string) => {
+        const z = mapRenderer.getZone(zone);
+        if (!z) return;
+        // Every other tile first, then the ones between: two overflow agents
+        // never sit on neighbouring tiles while a spaced one is free, so their
+        // name tags and clouds do not run into each other ("Yasse Adel").
+        const tiles: Tile[] = [];
+        for (let y = z.y; y < z.y + z.height; y++) {
+          for (let x = z.x; x < z.x + z.width; x++) {
+            // A tile boxed in by chairs is walkable but has no way in: an agent
+            // given it would never leave the door ("Hoda 2" stood there asleep).
+            if (mapRenderer.isWalkable(x, y) && findPath(mapRenderer, seatDoor, { x, y }) !== null) tiles.push({ x, y });
+          }
+        }
+        const spaced = (t: Tile) => ((t.x - z.x) % 2 === 0 && (t.y - z.y) % 2 === 0 ? 0 : 1);
+        for (const t of [...tiles].sort((a, b) => spaced(a) - spaced(b))) addSeat(t);
+      };
+      addZoneSeats('boardroom');       // conference room overflow
+      // The bottom-right open area is the cafeteria (break room) — see the
+      // coffee-break director below. It is deliberately NOT added as overflow
+      // desk seating, so the café tables stay free for breaks.
+
+      // Waiting spots near the entrance — where a blocked agent walks to signal
+      // it needs the user. Collected as walkable tiles in rings around the door.
+      const entrance = mapRenderer.getSpawnPoint('entrance')
+        ?? { x: Math.floor(mapRenderer.width / 2), y: mapRenderer.height - 2 };
+      const waitTiles: Tile[] = [];
+      const waitSeen = new Set<string>();
+      for (let radius = 0; radius <= 6 && waitTiles.length < 16; radius++) {
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+            const x = entrance.x + dx, y = entrance.y + dy;
+            const k = `${x},${y}`;
+            if (waitSeen.has(k)) continue;
+            if (mapRenderer.isWalkable(x, y)) { waitSeen.add(k); waitTiles.push({ x, y }); }
+          }
+        }
+      }
+      if (waitTiles.length === 0) waitTiles.push(entrance);
+
+      // Seat 0 is desk-ceo — "Michael's room" — reserved for the god agent.
+      // All other workers claim seats from 1 onward, never the secretary's.
+      const GOD_SEAT = 0;
+      const claimSeat = (agent: Agent): number | null =>
+        claimSeatIndex(agent, seatTiles.length, seatClaims, SECRETARY_SEAT);
+
+      // Face a seated agent toward their desk (the adjacent non-walkable
+      // furniture). Standard desks put the monitor to the north and the chair to
+      // the south, so the agent faces 'up' and we see their back — like a real
+      // worker. Only a desk directly to the SOUTH (face 'down') puts furniture in
+      // front of them, which is the one case the leg-crop tucks legs under.
+      const facingForSeat = (t: Tile): 'up' | 'down' | 'left' | 'right' => {
+        if (!mapRenderer.isWalkable(t.x, t.y - 1)) return 'up';
+        if (!mapRenderer.isWalkable(t.x, t.y + 1)) return 'down';
+        if (!mapRenderer.isWalkable(t.x - 1, t.y)) return 'left';
+        if (!mapRenderer.isWalkable(t.x + 1, t.y)) return 'right';
+        return 'up'; // open-floor overflow seat — no desk, just face away
+      };
+
+      // ─── Cafeteria: purposeful coffee breaks ───────────────────────────────
+      // Idle / finished agents occasionally stroll to the break area, sit at a
+      // café table (or stand at the coffee machine / vending machine), emit an
+      // in-character one-liner, then head back. Two agents at the same table
+      // trade a two-beat quip. This is what makes "lingering" feel purposeful.
+      interface CafeSpot { tile: Tile; facing: Facing; spot: BreakSpot; seated: boolean; partner: number; }
+      const cafeSpots: CafeSpot[] = [];
+
+      // Stand spots face the first adjacent non-walkable tile (the appliance).
+      const faceFurniture = (t: Tile): Facing => {
+        if (!mapRenderer.isWalkable(t.x + 1, t.y)) return 'right';
+        if (!mapRenderer.isWalkable(t.x - 1, t.y)) return 'left';
+        if (!mapRenderer.isWalkable(t.x, t.y - 1)) return 'up';
+        return 'down';
+      };
+
+      // Seats first (so partner indices are stable), then the standing spots.
+      for (const name of theme.cafeSeatNames) {
+        const p = mapRenderer.getSpawnPoint(name);
+        if (p) cafeSpots.push({ tile: p, facing: facingForSeat(p), spot: 'table', seated: true, partner: -1 });
+      }
+      // Pair the two seats that share a table (same column, two tiles apart).
+      for (let i = 0; i < cafeSpots.length; i++) {
+        for (let j = i + 1; j < cafeSpots.length; j++) {
+          const a = cafeSpots[i].tile, b = cafeSpots[j].tile;
+          if (a.x === b.x && Math.abs(a.y - b.y) === 2) { cafeSpots[i].partner = j; cafeSpots[j].partner = i; }
+        }
+      }
+      for (const [name, spot] of theme.cafeStands) {
+        const p = mapRenderer.getSpawnPoint(name);
+        if (p) cafeSpots.push({ tile: p, facing: faceFurniture(p), spot, seated: false, partner: -1 });
+      }
+      const cafeTaken: (string | null)[] = new Array(cafeSpots.length).fill(null);
+
+      const agentById = (id: string): Agent | undefined =>
+        useStore.getState().agents.find((a) => a.id === id);
+
+      // ─── The coffee economy: sideboard → machine → desk → sink → sideboard ─
+      // A finite stock of mugs lives on a sideboard next to the kitchen counter.
+      // Brewing requires a mug in hand (a clean one off the rack, or your own
+      // brought back from the desk for a lazy refill); washing at the counter
+      // sink puts a mug back into the clean stock. If every mug is parked on a
+      // desk somewhere, the rack runs dry — and the floor feels it.
+      const TRAY_TILE: Tile = theme.coffee.trayTile;        // the sideboard (counter piece)
+      const TRAY_STAND: Tile = theme.coffee.trayStand;
+      const MACHINE_STAND: Tile = theme.coffee.machineStand; // below the counter machine
+      const SINK_TILE: Tile = theme.coffee.sinkTile;        // free counter top, right end
+      const SINK_STAND: Tile = theme.coffee.sinkStand;
+      const MAX_CUPS = theme.coffee.maxCups;
+      let cleanCups = MAX_CUPS;
+
+      const ts0 = mapRenderer.tileSize;
+      const trayG = new Graphics();
+      trayG.eventMode = 'none';
+      trayG.position.set(TRAY_TILE.x * ts0, TRAY_TILE.y * ts0);
+      trayG.zIndex = (TRAY_TILE.y + 1) * ts0;
+      charLayer.addChild(trayG);
+      const drawTray = (): void => {
+        trayG.clear();
+        const slots: Array<[number, number]> = [[2, 10], [9, 10], [2, 15], [9, 15]];
+        for (let i = 0; i < cleanCups && i < slots.length; i++) {
+          paintCup(trayG, slots[i][0], slots[i][1]);
+        }
+      };
+      drawTray();
+
+      const sinkG = new Graphics();
+      sinkG.eventMode = 'none';
+      sinkG.position.set(SINK_TILE.x * ts0, SINK_TILE.y * ts0);
+      sinkG.zIndex = (SINK_TILE.y + 1) * ts0;
+      charLayer.addChild(sinkG);
+      let sinkBusy = 0; // seconds of wash animation left
+      const drawSink = (t: number): void => {
+        sinkG.clear();
+        // steel basin set into the white counter top + a small faucet
+        sinkG.rect(2, 6, 12, 8).fill(0xb9c2c9);
+        sinkG.rect(3, 7, 10, 6).fill(0x87939d);
+        sinkG.rect(7, 9, 2, 2).fill(0x5d676f);          // drain
+        sinkG.rect(7, 2, 2, 4).fill(0x6b7680);          // faucet riser
+        sinkG.rect(6, 2, 4, 1).fill(0x6b7680);
+        if (sinkBusy > 0) {
+          // running water + a couple of suds while someone scrubs
+          sinkG.rect(7, 6, 2, 4).fill({ color: 0x9fd6f0, alpha: 0.9 });
+          for (let i = 0; i < 3; i++) {
+            const ph = (t * 1.2 + i / 3) % 1;
+            sinkG.circle(4 + i * 4, 7 - ph * 4, 1).fill({ color: 0xffffff, alpha: 0.7 * (1 - ph) });
+          }
+        }
+      };
+      drawSink(0);
+
+      const machineG = new Graphics(); // steam over the counter machine while brewing
+      machineG.eventMode = 'none';
+      machineG.position.set(26 * ts0, 17 * ts0);
+      machineG.zIndex = 19 * ts0;
+      charLayer.addChild(machineG);
+      let machineBusy = 0;
+      const drawMachine = (t: number): void => {
+        machineG.clear();
+        if (machineBusy <= 0) return;
+        for (let i = 0; i < 2; i++) {
+          const ph = (t * 0.9 + i * 0.5) % 1;
+          machineG.rect(6 + i * 3, 2 - Math.round(ph * 5), 1, 1)
+            .fill({ color: 0xffffff, alpha: 0.6 * (1 - ph) });
+        }
+      };
+
+      // One coffee-run leg: walk somewhere, then act. Drives rt.run through its
+      // phases; the per-tick engine below advances the timed (acting) phases.
+      const finishRun = (rt: Runtime): void => {
+        rt.run = undefined;
+        const c = rt.character;
+        if (c.isCarryingCup()) {
+          rt.cupCarryHome = true;   // whatever happened, a held cup goes home
+          c.hideThought();
+          c.sitAtDesk(false);
+        } else {
+          c.hideThought();
+          c.startWandering();
+        }
+      };
+
+      const startRunLeg = (rt: Runtime, phase: 'toTray' | 'toMachine' | 'toSink' | 'toTrayBack'): void => {
+        rt.run = { phase, timer: 0 };
+        const c = rt.character;
+        const dest = phase === 'toMachine' ? MACHINE_STAND
+          : phase === 'toSink' ? SINK_STAND
+          : TRAY_STAND;
+        c.walkToAndThen(dest, () => {
+          if (!rt.run || rt.run.phase !== phase) return;
+          c.faceDirection('up'); // every station faces its counter to the north
+          if (phase === 'toTray') {
+            if (cleanCups <= 0) {
+              // Rack ran dry — every mug is parked on someone's desk.
+              c.showThought(t('office.mugs.empty'));
+              rt.run = { phase: 'placing', timer: -1 }; // brief sulk, then move on
+              return;
+            }
+            cleanCups--;
+            drawTray();
+            c.setCarryingCup(true);
+            rt.run = { phase: 'taking', timer: 0 };
+          } else if (phase === 'toMachine') {
+            c.showThought(t('office.mugs.brewing'));
+            machineBusy = 2.6;
+            rt.run = { phase: 'brewing', timer: 0 };
+          } else if (phase === 'toSink') {
+            c.showThought(t('office.mugs.washing'));
+            sinkBusy = 2.4;
+            rt.run = { phase: 'washing', timer: 0 };
+          } else {
+            c.setCarryingCup(false);
+            cleanCups = Math.min(MAX_CUPS, cleanCups + 1);
+            drawTray();
+            rt.run = { phase: 'placing', timer: 0 };
+          }
+        });
+      };
+
+      /** Cancel a coffee run (real work / teardown). A held mug rides along to
+       *  the desk via cupCarryHome; the floor fixtures just stop animating. */
+      const releaseRun = (rt: Runtime): void => {
+        if (!rt.run) return;
+        rt.run = undefined;
+        if (rt.character.isCarryingCup()) rt.cupCarryHome = true;
+      };
+
+      let fxClock = 0;
+      const updateCoffeeRuns = (dt: number): void => {
+        fxClock += dt;
+        if (sinkBusy > 0) { sinkBusy -= dt; drawSink(fxClock); }
+        if (machineBusy > 0) { machineBusy -= dt; drawMachine(fxClock); }
+        for (const [, rt] of runtimes) {
+          const run = rt.run;
+          if (!run) continue;
+          run.timer += dt;
+          const c = rt.character;
+          switch (run.phase) {
+            case 'toTray':
+            case 'toMachine':
+            case 'toSink':
+            case 'toTrayBack':
+              if (run.timer > 20) finishRun(rt); // never arrived — give up
+              break;
+            case 'taking':
+              if (run.timer >= 0.8) startRunLeg(rt, 'toMachine');
+              break;
+            case 'brewing':
+              if (run.timer >= 2.6) finishRun(rt); // cup in hand → heads home
+              break;
+            case 'washing':
+              if (run.timer >= 2.4) startRunLeg(rt, 'toTrayBack');
+              break;
+            case 'placing':
+              if (run.timer >= 0.6) finishRun(rt);
+              break;
+          }
+        }
+      };
+
+      /** Distance from the god's avatar in px, or Infinity when he's absent. */
+      const godDistance = (px: number, py: number): number => {
+        const god = useStore.getState().agents.find((a) => a.isGod);
+        const grt = god ? runtimes.get(god.id) : undefined;
+        if (!grt) return Infinity;
+        const p = grt.character.getPixelPosition();
+        return Math.hypot(p.x - px, p.y - py);
+      };
+
+      const emitQuip = (id: string, rt: Runtime, spotIdx: number): void => {
+        const spot = cafeSpots[spotIdx];
+        const character = agentById(id)?.character ?? DEFAULT_CHARACTER;
+        const seed = Math.floor(Math.random() * 1e6);
+        // Out of the boss's earshot, café talk turns to… the boss. In his
+        // presence it's the usual harmless quips (the sucking up happens via
+        // the proximity director below).
+        const p = rt.character.getPixelPosition();
+        if (godDistance(p.x, p.y) > 96 && Math.random() < 0.35) {
+          rt.character.showThought(t(GOSSIP_KEYS[Math.floor(Math.random() * GOSSIP_KEYS.length)]));
+          return;
+        }
+        rt.character.showThought(pickSoloLine(character, spot.spot, seed));
+      };
+
+      // If the newcomer's table-mate is already lingering (and neither is mid-
+      // conversation), start a multi-beat exchange. The newcomer is the
+      // initiator and owns the script; the partner just gets marked engaged.
+      // Returns true if a chat was started.
+      const maybePairChat = (id: string, rt: Runtime, spotIdx: number): boolean => {
+        const spot = cafeSpots[spotIdx];
+        if (spot.partner < 0 || !rt.brk) return false;
+        const partnerId = cafeTaken[spot.partner];
+        if (!partnerId) return false;
+        const prt = runtimes.get(partnerId);
+        if (!prt?.brk || prt.brk.phase !== 'lingering') return false;
+        if (rt.brk.chat || rt.brk.chattingWith || prt.brk.chat || prt.brk.chattingWith) return false;
+        const character = agentById(id)?.character ?? DEFAULT_CHARACTER;
+        const lines = pickExchange(character, Math.floor(Math.random() * 1e6));
+        rt.brk.chat = { lines, partnerId, idx: 0, beat: 0 };
+        prt.brk.chattingWith = id;
+        return true;
+      };
+
+      // Free a café seat and tidy up any conversation links so neither agent is
+      // left mid-chat. Called when a break ends OR is interrupted by real work.
+      const releaseBreak = (rt: Runtime): void => {
+        if (!rt.brk) return;
+        if (rt.brk.chat) {
+          const p = runtimes.get(rt.brk.chat.partnerId);
+          if (p?.brk) p.brk.chattingWith = undefined;
+        }
+        if (rt.brk.chattingWith) {
+          const o = runtimes.get(rt.brk.chattingWith);
+          if (o?.brk) o.brk.chat = undefined;
+        }
+        cafeTaken[rt.brk.spotIdx] = null;
+        rt.brk = undefined;
+      };
+
+      // End a break gracefully: free the seat, drop the bubble — and settle the
+      // coffee question. An agent that brought its used desk mug along either
+      // just REFILLS it at the machine (the lazy path) or properly WASHES it at
+      // the sink and racks it back on the sideboard. An agent without a mug
+      // fetches a clean one off the rack first — no mug, no coffee: if the rack
+      // ran dry the run ends in a sulk instead of a brew.
+      const endBreak = (id: string, rt: Runtime): void => {
+        const arrived = rt.brk?.phase === 'lingering';
+        releaseBreak(rt);
+        rt.character.hideThought();
+        const agent = agentById(id);
+        if (agent?.isGod) { rt.character.sitAtDesk(true); return; }
+        const c = rt.character;
+        if (!arrived) {
+          // Never made it to the café (watchdog) — a held mug still goes home.
+          if (c.isCarryingCup()) { rt.cupCarryHome = true; c.sitAtDesk(false); }
+          else c.startWandering();
+          return;
+        }
+        if (c.isCarryingCup()) {
+          // Brought the used desk mug along: 60% lazy refill, 40% proper wash.
+          if (Math.random() < 0.6) startRunLeg(rt, 'toMachine');
+          else startRunLeg(rt, 'toSink');
+        } else if (!c.hasCupOnDesk() && Math.random() < 0.75) {
+          startRunLeg(rt, 'toTray'); // fetch a clean mug, then brew
+        } else {
+          c.startWandering();
+        }
+      };
+
+      const startBreak = (id: string, rt: Runtime): void => {
+        // Prefer (≈half the time) a seat whose table-mate is already there, so
+        // pairs form and chat; otherwise any free spot.
+        const free: number[] = [];
+        const social: number[] = [];
+        for (let i = 0; i < cafeSpots.length; i++) {
+          if (cafeTaken[i]) continue;
+          free.push(i);
+          const p = cafeSpots[i].partner;
+          if (p >= 0 && cafeTaken[p]) social.push(i);
+        }
+        if (free.length === 0) return;
+        const pool = (social.length && Math.random() < 0.55) ? social : free;
+        const idx = pool[Math.floor(Math.random() * pool.length)];
+        const spot = cafeSpots[idx];
+        cafeTaken[idx] = id;
+        rt.brk = { spotIdx: idx, phase: 'walking', timer: 0, quipTimer: 0 };
+        const c = rt.character;
+        // A mug still parked on the desk comes along to the break — it stays
+        // in hand through the lingering (sipping at the table) and gets either
+        // refilled or washed when the break ends (see endBreak).
+        if (c.hasCupOnDesk()) {
+          c.setCupOnDesk(false);
+          c.setCarryingCup(true);
+        }
+        c.walkToAndThen(spot.tile, () => {
+          // Bail if the break was cancelled or reassigned while walking.
+          if (!rt.brk || rt.brk.spotIdx !== idx) return;
+          if (spot.seated) c.sitInPlace(spot.facing);
+          else { c.setIdle(); c.faceDirection(spot.facing); }
+          rt.brk.phase = 'lingering';
+          rt.brk.timer = 8 + Math.random() * 8;   // 8–16s of lingering
+          rt.brk.quipTimer = 4 + Math.random() * 4;
+          // Start a conversation if the table-mate is here; otherwise a solo quip.
+          if (!maybePairChat(id, rt, idx)) emitQuip(id, rt, idx);
+        });
+      };
+
+      const breakEligible = (agent: Agent, rt: Runtime): boolean => {
+        if (agent.isGod || rt.brk || rt.err || rt.run || rt.cupCarryHome) return false;
+        if (!mayLeaveDesk(agent, researchingRef.current)) return false;   // the secretary stays at its desk while a meeting researches
+        if (agent.status !== 'idle' && agent.status !== 'success') return false;
+        return !rt.character.isSitting();   // already parked at a desk → leave it
+      };
+
+      let cafeCooldown = 5;
+      const updateCafeteria = (dt: number): void => {
+        // Advance every in-progress break.
+        for (const [id, rt] of runtimes) {
+          const b = rt.brk;
+          if (!b) continue;
+          if (b.phase === 'walking') {
+            b.timer += dt;
+            if (b.timer > 20) endBreak(id, rt);   // never arrived — give up
+            continue;
+          }
+          // lingering
+          if (b.chat) {
+            // Play the conversation one beat at a time, alternating speakers.
+            b.chat.beat -= dt;
+            if (b.chat.beat <= 0) {
+              if (b.chat.idx < b.chat.lines.length) {
+                const speaker = (b.chat.idx % 2 === 0) ? rt : runtimes.get(b.chat.partnerId);
+                speaker?.character.showThought(b.chat.lines[b.chat.idx]);
+                b.chat.idx++;
+                b.chat.beat = 2.4;                // seconds per line
+                b.timer = Math.max(b.timer, 3.5); // keep both around to finish
+                const prt = runtimes.get(b.chat.partnerId);
+                if (prt?.brk) prt.brk.timer = Math.max(prt.brk.timer, 3.5);
+              } else {
+                // Conversation over — release the partner and resume solo quips.
+                const prt = runtimes.get(b.chat.partnerId);
+                if (prt?.brk) prt.brk.chattingWith = undefined;
+                b.chat = undefined;
+              }
+            }
+          } else if (!b.chattingWith) {
+            // Not in a conversation (and not being spoken to) — swap a solo quip.
+            b.quipTimer -= dt;
+            if (b.quipTimer <= 0) {
+              b.quipTimer = 4 + Math.random() * 4;
+              emitQuip(id, rt, b.spotIdx);
+            }
+            // Occasionally strike up a chat with a table-mate who arrived too.
+            else if (Math.random() < 0.004) maybePairChat(id, rt, b.spotIdx);
+          }
+          b.timer -= dt;
+          if (b.timer <= 0) endBreak(id, rt);
+        }
+
+        // Periodically send one idle agent on a break — but cap the room at 4. Not while the floor prays.
+        if (prayer?.quiet()) return;
+        cafeCooldown -= dt;
+        if (cafeCooldown > 0) return;
+        cafeCooldown = 6 + Math.random() * 6;
+        if (cafeTaken.filter(Boolean).length >= 4) return;
+        if (Math.random() >= 0.7) return;          // not every window — keep it casual
+        const candidates: Array<[Agent, Runtime]> = [];
+        for (const agent of useStore.getState().agents) {
+          const rt = runtimes.get(agent.id);
+          if (rt && breakEligible(agent, rt)) candidates.push([agent, rt]);
+        }
+        if (candidates.length === 0) return;
+        const [agent, rt] = candidates[Math.floor(Math.random() * candidates.length)];
+        startBreak(agent.id, rt);
+      };
+
+      // ─── Idle errands: small purposeful busywork for a quiet floor ─────────
+      // Plants get watered, windows opened for a breeze, the dispenser poured,
+      // the fridge inspected, the shelf browsed, scrap paper binned. Every spot
+      // has a stand tile + facing; `fx` anchors a little ambient animation.
+      const ERRAND_SPOTS: ErrandSpot[] = theme.errandSpots;
+      const errandTaken: (string | null)[] = new Array(ERRAND_SPOTS.length).fill(null);
+      // Lazily-created ambient fx layer per active errand spot.
+      const errandFx = new Map<number, Graphics>();
+
+      const fxFor = (idx: number): Graphics => {
+        let g = errandFx.get(idx);
+        if (!g) {
+          const spot = ERRAND_SPOTS[idx];
+          g = new Graphics();
+          g.eventMode = 'none';
+          g.position.set(spot.fx.x * ts0, spot.fx.y * ts0);
+          g.zIndex = (spot.fx.y + 1) * ts0;
+          charLayer.addChild(g);
+          errandFx.set(idx, g);
+        }
+        return g;
+      };
+
+      /** Draw one errand's ambient animation frame (local coords on its fx tile). */
+      const drawErrandFx = (kind: ErrandKind, g: Graphics, t: number): void => {
+        g.clear();
+        if (kind === 'window' || kind === 'smoke') {
+          // wind streaks slipping in under the sash and drifting down-room —
+          // for 'smoke' the boss cracked HIS window open for the cigar.
+          for (let i = 0; i < 3; i++) {
+            const ph = (t * 0.7 + i / 3) % 1;
+            g.rect(2 + i * 9 - ph * 5, 26 + ph * 16, 7, 1)
+              .fill({ color: 0xd8f1f7, alpha: 0.55 * (1 - ph) });
+          }
+        } else if (kind === 'dispenser') {
+          // glugging bottle: a drip line + a bubble rising in the tank
+          const ph = (t * 1.6) % 1;
+          g.rect(7, 18 + ph * 6, 1, 3).fill({ color: 0x9fd6f0, alpha: 0.9 * (1 - ph) });
+          const bp = (t * 0.9) % 1;
+          g.circle(8, 12 - bp * 6, 1).fill({ color: 0xffffff, alpha: 0.6 * (1 - bp) });
+        } else if (kind === 'fridge') {
+          // the open-door light cone spilling onto the floor, gently flickering
+          const a = 0.16 + 0.05 * Math.sin(t * 5);
+          g.poly([3, 12, 13, 12, 16, 30, 0, 30]).fill({ color: 0xfff2b8, alpha: a });
+        } else if (kind === 'shelf') {
+          // a little glint wandering across the shelves
+          const ph = (t * 0.5) % 1;
+          g.rect(2 + ph * 24, 4 + (Math.floor(t * 0.5) % 3) * 9, 2, 2)
+            .fill({ color: 0xfff7c8, alpha: 0.8 * Math.sin(ph * Math.PI) });
+        } else if (kind === 'bin') {
+          // a paper ball arcing in from the agent's side, once per second
+          const ph = (t * 1.0) % 1;
+          if (ph < 0.45) {
+            const p = ph / 0.45;
+            const fromX = 18, toX = 8;
+            const x = fromX + (toX - fromX) * p;
+            const y = 2 - Math.sin(p * Math.PI) * 9;
+            g.rect(Math.round(x), Math.round(y), 2, 2).fill({ color: 0xf5f1e6, alpha: 0.95 });
+          }
+        }
+        // 'water' draws nothing here — droplets ride on the character itself
+      };
+
+      const releaseErrand = (rt: Runtime): void => {
+        if (!rt.err) return;
+        errandTaken[rt.err.idx] = null;
+        errandFx.get(rt.err.idx)?.clear();
+        rt.err = undefined;
+        rt.character.stopWatering();
+        rt.character.stopSmoking();
+      };
+
+      let errCooldown = 18;
+      const updateErrands = (dt: number): void => {
+        for (const [, rt] of runtimes) {
+          const err = rt.err;
+          if (!err) continue;
+          err.timer += dt;
+          const spot = ERRAND_SPOTS[err.idx];
+          if (err.phase === 'walking') {
+            if (err.timer > 20) { releaseErrand(rt); rt.character.startWandering(); }
+            continue;
+          }
+          // doing: animate the spot; watering + smoking complete via their
+          // own Character callbacks, the rest by this timer
+          drawErrandFx(spot.kind, fxFor(err.idx), err.timer);
+          if (spot.kind !== 'water' && spot.kind !== 'smoke' && err.timer >= spot.duration) {
+            releaseErrand(rt);
+            rt.character.hideThought();
+            rt.character.startWandering();
+          }
+        }
+        if (prayer?.quiet()) return;            // no new errands while the floor prays
+        errCooldown -= dt;
+        if (errCooldown > 0) return;
+        errCooldown = 14 + Math.random() * 18;
+        if (Math.random() >= 0.65) return;          // keep it occasional
+        const free = ERRAND_SPOTS.map((_, i) => i).filter((i) => !errandTaken[i]);
+        if (free.length === 0) return;
+        const idx = free[Math.floor(Math.random() * free.length)];
+        const spot = ERRAND_SPOTS[idx];
+        // Pick the performer. The CEO office's spots belong to Michael alone —
+        // and unlike workers he runs his errands FROM his desk (he's seated
+        // while idle, so the sitting check doesn't apply to him).
+        let agent: Agent | undefined;
+        let rt: Runtime | undefined;
+        if (spot.godOnly) {
+          // The orchestrator stays at the reserved chair, including while idle.
+          return;
+        } else {
+          const candidates: Array<[Agent, Runtime]> = [];
+          for (const a of useStore.getState().agents) {
+            const r = runtimes.get(a.id);
+            if (r && breakEligible(a, r)) candidates.push([a, r]);
+          }
+          if (candidates.length === 0) return;
+          [agent, rt] = candidates[Math.floor(Math.random() * candidates.length)];
+        }
+        const c = rt.character;
+        errandTaken[idx] = agent.id;
+        rt.err = { phase: 'walking', timer: 0, idx };
+        c.walkToAndThen(spot.stand, () => {
+          if (!rt!.err || rt!.err.idx !== idx) return;
+          rt!.err.phase = 'doing';
+          rt!.err.timer = 0;
+          c.faceDirection(spot.facing);
+          const lines = ERRAND_THOUGHTS[spot.kind];
+          c.showThought(t(lines[Math.floor(Math.random() * lines.length)]));
+          const finish = (): void => {
+            const wasGod = !!agent!.isGod;
+            releaseErrand(rt!);
+            c.hideThought();
+            if (wasGod) c.sitAtDesk(true);  // the boss returns to his throne
+            else c.startWandering();
+          };
+          if (spot.kind === 'water') c.startWatering(spot.duration, finish);
+          else if (spot.kind === 'smoke') c.startSmoking(spot.duration, finish);
+        });
+      };
+
+      // ─── The boss aura: performative excellence in Michael's presence ──────
+      // When the god's avatar wanders close to a worker, the worker bursts
+      // into suck-up mode — including REAL stats ("already shipped N tasks,
+      // Michael. raise?" with N from the actual ledger). What they say once
+      // he's out of earshot is a different story (see emitQuip's gossip).
+      const lastSuckUp = new Map<string, number>();
+      let doneByAssignee = new Map<string, number>();
+      let statsAge = 999;
+      let auraCooldown = 1.5;
+      const updateBossAura = (dt: number): void => {
+        // refresh the done-counts from the ledger at a relaxed cadence
+        statsAge += dt;
+        if (statsAge > 30) {
+          statsAge = 0;
+          void window.cth.hiveTasks().then((raw) => {
+            const arr = (raw && typeof raw === 'object' && Array.isArray((raw as { tasks?: unknown }).tasks))
+              ? (raw as { tasks: Array<{ status?: string; assignee?: string }> }).tasks
+              : [];
+            const m = new Map<string, number>();
+            for (const t of arr) {
+              if (t?.status === 'done' && typeof t.assignee === 'string' && t.assignee) {
+                m.set(t.assignee, (m.get(t.assignee) ?? 0) + 1);
+              }
+            }
+            doneByAssignee = m;
+          }).catch(() => { /* keep last counts */ });
+        }
+        if (prayer?.quiet()) return;            // the boss prays too: no walk-by lines
+        auraCooldown -= dt;
+        if (auraCooldown > 0) return;
+        auraCooldown = 1.5;
+        const god = useStore.getState().agents.find((a) => a.isGod);
+        const grt = god ? runtimes.get(god.id) : undefined;
+        if (!grt) return;
+        const gp = grt.character.getPixelPosition();
+        const now = Date.now();
+        for (const [id, rt] of runtimes) {
+          if (id === god!.id) continue;
+          const a = agentById(id);
+          if (!a) continue;
+          // only relaxed workers perform — not someone mid-thought of real work
+          if (a.status !== 'idle' && a.status !== 'success') continue;
+          if (rt.brk?.chat || rt.brk?.chattingWith) continue;
+          const p = rt.character.getPixelPosition();
+          if (Math.hypot(p.x - gp.x, p.y - gp.y) > 44) continue;
+          if (now - (lastSuckUp.get(id) ?? 0) < 25_000) continue;
+          if (Math.random() >= 0.6) continue;
+          lastSuckUp.set(id, now);
+          const done = doneByAssignee.get(id) ?? 0;
+          const pool = done > 0 ? SUCK_UP_KEYS : SUCK_UP_KEYS.slice(2);
+          const line = pool[Math.floor(Math.random() * pool.length)];
+          rt.character.showThought(t(line, { done: String(done) }));
+          rt.character.hideThought(); // linger briefly, then fade
+        }
+      };
+
+      // ─── Coffee delivery + desk screens, every frame ───────────────────────
+      const updateDeskLife = (dt: number): void => {
+        for (const [id, rt] of runtimes) {
+          // Park the carried coffee the moment its courier is seated at home —
+          // then, if there's still nothing to do, get up and wander off (the
+          // cup stays, steaming, beside the monitor).
+          if (rt.cupCarryHome && rt.character.isSittingAtDesk()) {
+            rt.cupCarryHome = false;
+            rt.character.setCarryingCup(false);
+            rt.character.setCupOnDesk(true);
+            const agent = agentById(id);
+            // A secretary called home by research stays seated: no wander while a meeting researches.
+            if (agent && !agent.isGod && (agent.status === 'idle' || agent.status === 'success') && mayLeaveDesk(agent, researchingRef.current)) {
+              rt.character.startWandering();
+            }
+          }
+          // The monitor lights up whenever its owner is in the chair.
+          if (rt.screen) {
+            const busyAway = !!prayer?.holds(id) && ['working', 'thinking', 'compacting'].includes(agentById(id)?.status ?? '');
+            rt.screen.setOn(rt.character.isSittingAtDesk() || busyAway);
+            rt.screen.update(dt);
+          }
+        }
+      };
+      // ─── The office task boards: hive/tasks.json pinned to the wall ────────
+      // TWO cork boards hang side by side on the wall band above the open-plan
+      // desks: BLOCKERS (red) on the left, TODO (yellow) on the right — each
+      // with a colored header strip. A worker who picks a task up (doing +
+      // assignee) literally TAKES THE NOTE ALONG: it leaves the boards and
+      // sticks to that worker's desk instead. Finished tasks archive as a green
+      // stack on the little table at the end. Clicking any of it selects
+      // Michael and opens the Command Center's tasks tab.
+      const BOARD_TILE: Tile = theme.anchors.boards;
+      // The ensemble (two boards + archive table) is 82px wide; the wall run
+      // between the two doorways spans tiles 6..12 (112px) — center it.
+      const BOARD_CENTER_PAD = 15;
+      const NOTE_COLORS: Record<string, number> = theme.palette.noteColors;
+      interface BoardTask { status: string; assignee?: string }
+      const tsB = mapRenderer.tileSize;
+      const boardG = new Graphics();
+      boardG.eventMode = 'static';
+      boardG.cursor = 'pointer';
+      boardG.position.set(BOARD_TILE.x * tsB + BOARD_CENTER_PAD, BOARD_TILE.y * tsB);
+      boardG.zIndex = (BOARD_TILE.y + 1) * tsB;
+      boardG.on('pointertap', (ev) => {
+        ev.stopPropagation();
+        if (routeMission('board')) return;
+        const st = useStore.getState();
+        const god = st.agents.find((a) => a.isGod);
+        if (god) st.select(god.id);
+        st.requestCommandCenterTab('tasks');
+      });
+      charLayer.addChild(boardG);
+      // One small Graphics per desk currently holding a taken note.
+      const deskNoteG = new Map<string, Graphics>();
+      const clearDeskNotes = (): void => {
+        for (const g of deskNoteG.values()) { g.parent?.removeChild(g); g.destroy(); }
+        deskNoteG.clear();
+      };
+
+      /** One cork board with a colored header at local x `ox`; draws up to 12
+       *  of `notes`, overflow as a corner pile. */
+      const drawCork = (ox: number, header: number, notes: string[]): void => {
+        boardG.rect(ox, -8, 30, 22).fill(0x6e5639);        // frame
+        boardG.rect(ox + 1, -7, 28, 3).fill(header);       // header strip
+        boardG.rect(ox + 1, -4, 28, 17).fill(0xc9b083);    // cork
+        const n = Math.min(notes.length, 12);
+        for (let i = 0; i < n; i++) {
+          const x = ox + 3 + (i % 4) * 7;
+          const y = -2 + Math.floor(i / 4) * 5;
+          boardG.rect(x, y, 5, 4).fill(NOTE_COLORS[notes[i]] ?? 0xf2eddc);
+          boardG.rect(x + 2, y, 1, 1).fill(0x4a3b52);      // pin
+        }
+        if (notes.length > 12) {
+          boardG.rect(ox + 22, 8, 5, 4).fill(0xe8e0c8);
+          boardG.rect(ox + 23, 7, 5, 4).fill(0xf2eddc);
+        }
+      };
+
+      const drawTaskBoard = (tasks: BoardTask[]): void => {
+        boardG.clear();
+        clearDeskNotes();
+        const blocked = tasks.filter((t) => t.status === 'blocked').map(() => 'blocked');
+        const todoNotes: string[] = tasks.filter((t) => t.status === 'todo').map(() => 'todo');
+        let done = 0;
+        // doing → taken off the wall: pin it to the assignee's desk. Without a
+        // resolvable desk (no assignee / not on the floor) it falls back onto
+        // the TODO board as a blue note, so nothing ever silently disappears.
+        for (const t of tasks) {
+          if (t.status === 'done') { done++; continue; }
+          if (t.status !== 'doing') continue;
+          const rt = t.assignee ? runtimes.get(t.assignee) : undefined;
+          if (!rt) { todoNotes.push('doing'); continue; }
+          const desk = rt.character.getDeskTile();
+          let g = deskNoteG.get(t.assignee!);
+          if (!g) {
+            g = new Graphics();
+            g.eventMode = 'none';
+            g.position.set((desk.x - 1) * tsB + 3, (desk.y - 1) * tsB + 8);
+            g.zIndex = desk.y * tsB - 1;
+            g.tint = ambient;
+            charLayer.addChild(g);
+            deskNoteG.set(t.assignee!, g);
+          }
+          // stack multiple taken notes side by side on the same desk
+          const idx = (g as any).__count ?? 0;
+          (g as any).__count = idx + 1;
+          g.rect(idx * 7, -(idx % 2), 5, 4).fill(NOTE_COLORS.doing);
+          g.rect(idx * 7 + 2, -(idx % 2), 1, 1).fill(0x4a3b52);
+        }
+        drawCork(0, NOTE_COLORS.blocked, blocked);   // left: what's burning
+        drawCork(34, NOTE_COLORS.todo, todoNotes);   // right: what's queued
+        // The archive table: every finished task adds a green sheet to the
+        // pile (visible stack capped at 6 — beyond that it just sits proud).
+        boardG.rect(68, 6, 14, 4).fill(0xb08d5e);    // table top
+        boardG.rect(68, 10, 14, 4).fill(0x8a6f4d);   // table front
+        boardG.rect(69, 14, 2, 2).fill(0x6e5639);    // legs
+        boardG.rect(79, 14, 2, 2).fill(0x6e5639);
+        const stack = Math.min(done, 6);
+        for (let i = 0; i < stack; i++) {
+          boardG.rect(71 + (i % 2), 4 - i * 2, 8, 2)
+            .fill({ color: NOTE_COLORS.done, alpha: 1 })
+            .stroke({ color: 0x6e8f6e, width: 0.5 });
+        }
+      };
+      drawTaskBoard([]);
+
+      // ─── The office clock: what happened today ─────────────────────────────
+      // The wall clock beside Michael's window opens the day's activity: Eng.
+      // Sayed's Command Center on its Activity tab. It no longer quits the app
+      // (a stray click lost the session); quitting stays in the window menu /
+      // Ctrl+Q and the normal window close. Phase 4 of the Mission Control
+      // redesign replaces this with the Journal view.
+      const clockG = new Graphics();
+      clockG.eventMode = 'static';
+      clockG.cursor = 'pointer';
+      clockG.position.set(theme.anchors.clock.x * ts0, theme.anchors.clock.y * ts0);
+      clockG.hitArea = { contains: (x: number, y: number) => x >= 0 && x <= 16 && y >= 0 && y <= 32 };
+      clockG.zIndex = 3 * ts0;
+      clockG.on('pointertap', (ev) => {
+        ev.stopPropagation();
+        if (routeMission('clock')) return;
+        const st = useStore.getState();
+        const god = st.agents.find((a) => a.isGod);
+        if (god) st.select(god.id);
+        st.requestCommandCenterTab('activity'); // TODO(phase 4): open the Journal view instead
+      });
+      charLayer.addChild(clockG);
+
+      // ─── The ASK ME board: tasks waiting on the HUMAN, first class ─────────
+      // Hangs on the right wall run (between the second doorway and the war
+      // room): one lilac note per open question the god parked for the human.
+      // It pulses while anything waits — clicking it opens the Command Center's
+      // ASK ME tab, where the human reads the questions, answers, and the
+      // answers flow back to the god (documented on the card itself).
+      const askG = new Graphics();
+      askG.eventMode = 'static';
+      askG.cursor = 'pointer';
+      askG.position.set(14 * tsB + 25, 10 * tsB);
+      askG.zIndex = 11 * tsB;
+      askG.on('pointertap', (ev) => {
+        ev.stopPropagation();
+        if (routeMission('askme')) return;
+        const st = useStore.getState();
+        const god = st.agents.find((a) => a.isGod);
+        if (god) st.select(god.id);
+        st.requestCommandCenterTab('human');
+      });
+      charLayer.addChild(askG);
+      let askCount = 0;
+      let askPulse = 0;
+      const drawAskBoard = (pulse: number): void => {
+        askG.clear();
+        // lilac-framed board with a big "?" identity
+        askG.rect(0, -8, 30, 22).fill(0x5b4a6b);
+        askG.rect(1, -7, 28, 3).fill(0xcdb4e8);
+        askG.rect(1, -4, 28, 17).fill(0xc9b083);
+        if (askCount === 0) {
+          // quiet: a faint "?" watermark
+          askG.rect(13, -1, 4, 2).fill({ color: 0x8a755f, alpha: 0.8 });
+          askG.rect(15, 1, 2, 4).fill({ color: 0x8a755f, alpha: 0.8 });
+          askG.rect(15, 7, 2, 2).fill({ color: 0x8a755f, alpha: 0.8 });
+        } else {
+          const n = Math.min(askCount, 8);
+          for (let i = 0; i < n; i++) {
+            const x = 3 + (i % 4) * 7;
+            const y = -2 + Math.floor(i / 4) * 6;
+            askG.rect(x, y, 5, 4).fill(0xcdb4e8);
+            askG.rect(x + 2, y, 1, 1).fill(0x4a3b52);
+          }
+          // attention pulse around the frame while questions wait
+          const a = 0.35 + 0.3 * Math.sin(pulse * 4);
+          askG.rect(-2, -10, 34, 26).stroke({ color: 0xcdb4e8, width: 2, alpha: a });
+        }
+      };
+      drawAskBoard(0);
+
+      // ─── Board choreography: every ledger move is ACTED on the floor ───────
+      // Michael walks over and pins fresh cards; an assigned worker walks to
+      // the TODO board, takes its note and carries it home; finishing carries
+      // the note to the archive table; a card going blocked gets walked to the
+      // red board. While a move is in flight, the boards keep showing the OLD
+      // state for that card — the redraw lands exactly when the actor acts.
+      // Un-choreographable diffs (no actor on the floor, bulk edits, restarts)
+      // simply redraw — animation is sugar, the ledger stays the truth.
+      interface LedgerTask extends BoardTask { id: string }
+      interface BoardMove {
+        kind: 'pin' | 'take' | 'archive';
+        taskId: string;
+        actorId: string;
+        /** What this card should look like in visualTasks once the move lands. */
+        after: BoardTask;
+        carryColor: number;
+        stand: Tile;
+        thought: string;
+      }
+      const PIN_STAND: Tile = { x: 8, y: 11 };      // under the blockers board
+      const TAKE_STAND: Tile = { x: 9, y: 11 };     // under the todo board
+      const ARCHIVE_STAND: Tile = { x: 12, y: 11 }; // beside the archive table
+      /** What the boards currently SHOW (lags the ledger while moves play). */
+      let visualTasks = new Map<string, BoardTask>();
+      const moveQueue: BoardMove[] = [];
+      const busyActors = new Set<string>();
+      // The note riding in an actor's hand, floor-side so it needs no Character
+      // support: one tiny Graphics per active move, repositioned every tick.
+      const carriedNotes = new Map<string, Graphics>();
+
+      const redrawVisual = (): void => drawTaskBoard([...visualTasks.values()]);
+
+      const finishMove = (mv: BoardMove, rt: Runtime | undefined): void => {
+        visualTasks.set(mv.taskId, mv.after);
+        redrawVisual();
+        busyActors.delete(mv.actorId);
+        const g = carriedNotes.get(mv.actorId);
+        if (g) { g.parent?.removeChild(g); g.destroy(); carriedNotes.delete(mv.actorId); }
+        if (rt) {
+          rt.character.hideThought();
+          const agent = agentById(mv.actorId);
+          if (agent) applyState(agent, rt, true); // land in the right pose
+        }
+      };
+
+      const attachCarriedNote = (actorId: string, color: number): void => {
+        if (carriedNotes.has(actorId)) return;
+        const g = new Graphics();
+        g.eventMode = 'none';
+        g.rect(0, 0, 5, 4).fill(color);
+        g.rect(2, 0, 1, 1).fill(0x4a3b52);
+        charLayer.addChild(g);
+        carriedNotes.set(actorId, g);
+      };
+
+      const startMove = (mv: BoardMove): void => {
+        const rt = runtimes.get(mv.actorId);
+        if (!rt) { finishMove(mv, undefined); return; }
+        busyActors.add(mv.actorId);
+        const c = rt.character;
+        if (mv.kind === 'archive') {
+          // picks the note up at its desk before walking — in hand, off the desk
+          attachCarriedNote(mv.actorId, mv.carryColor);
+          visualTasks.set(mv.taskId, { status: '__carried__' });
+          redrawVisual();
+        }
+        c.showThought(mv.thought);
+        c.walkToAndThen(mv.stand, () => {
+          c.faceDirection('up');
+          if (mv.kind === 'take') attachCarriedNote(mv.actorId, mv.carryColor);
+          // brief acting beat, then the boards update under their hands
+          setTimeout(() => {
+            if (mv.kind === 'take') {
+              // carry it home: the desk note appears on arrival via finishMove
+              const rt2 = runtimes.get(mv.actorId);
+              if (!rt2) { finishMove(mv, undefined); return; }
+              visualTasks.set(mv.taskId, { ...mv.after, status: '__carried__' });
+              redrawVisual();
+              rt2.character.walkToAndThen(rt2.character.getDeskTile(), () => finishMove(mv, rt2));
+              // watchdog below also covers this leg
+            } else {
+              finishMove(mv, runtimes.get(mv.actorId));
+            }
+          }, 900);
+        });
+      };
+
+      let moveWatchdog = 0;
+      const updateBoardMoves = (dt: number): void => {
+        // carried notes ride at the actor's hand
+        for (const [id, g] of carriedNotes) {
+          const rt = runtimes.get(id);
+          if (!rt) continue;
+          const p = rt.character.getPixelPosition();
+          g.position.set(p.x + 5, p.y - 10);
+          g.zIndex = p.y + 1;
+        }
+        // start queued moves whose actor is free
+        for (let i = moveQueue.length - 1; i >= 0; i--) {
+          // a praying avatar's board move waits until the prayer lets it go
+          if (!busyActors.has(moveQueue[i].actorId) && !prayer?.holds(moveQueue[i].actorId)) {
+            const mv = moveQueue.splice(i, 1)[0];
+            startMove(mv);
+          }
+        }
+        // the ASK ME board pulses for attention while questions wait
+        askPulse += dt;
+        if (askCount > 0) drawAskBoard(askPulse);
+        // global watchdog: if anything has been in flight too long, hard-sync
+        moveWatchdog += dt;
+        if (moveWatchdog > 30 && busyActors.size > 0) {
+          moveWatchdog = 0;
+          for (const id of [...busyActors]) {
+            busyActors.delete(id);
+            const g = carriedNotes.get(id);
+            if (g) { g.parent?.removeChild(g); g.destroy(); carriedNotes.delete(id); }
+          }
+          visualTasks = new Map(lastLedger.map((t) => [t.id, { status: t.status, assignee: t.assignee }]));
+          redrawVisual();
+        }
+      };
+
+      /** A worker can carry its task; captain and unassigned changes redraw in place. */
+      const actorFor = (assignee: string | undefined, preferGod: boolean): string | undefined => {
+        const agent = useStore.getState().agents.find((a) => a.id === assignee);
+        if (!preferGod && assignee && agent && !agent.isGod && runtimes.has(assignee)) return assignee;
+        // A captain's board changes redraw in place rather than leaving the chair.
+        return undefined;
+      };
+
+      let lastLedger: LedgerTask[] = [];
+      /** The last poll's cards, parsed: a double-click opens its agent's current one (ticketOf). */
+      let floorTasks: HiveTask[] = [];
+      let firstPoll = true;
+      const pollTaskBoard = async (): Promise<void> => {
+        try {
+          // The work cards come with the board: a failure there is no work cards, never a lost board. Mission
+          // layout only (only it draws them); classic keeps its old poll cost.
+          const [raw, cards] = await Promise.all([
+            window.cth.hiveTasks() as Promise<{ tasks?: Array<{ id?: string; status?: string; assignee?: string; humanQA?: Array<{ q?: string; a?: string }> }> } | null>,
+            mission && typeof window.cth.hiveWorkCards === 'function'
+              ? window.cth.hiveWorkCards().catch((): WorkCard[] => [])
+              : Promise.resolve<WorkCard[]>([])
+          ]);
+          workCards = new Map((Array.isArray(cards) ? cards : []).map((w) => [w.agentId, w]));
+          const arr = (raw && Array.isArray(raw.tasks)) ? raw.tasks : [];
+          const ledger: LedgerTask[] = arr.map((t, i) => ({
+            id: typeof t?.id === 'string' && t.id ? t.id : `idx-${i}`,
+            status: String(t?.status ?? 'todo'),
+            assignee: typeof t?.assignee === 'string' && t.assignee ? t.assignee : undefined
+          }));
+          // tasks waiting on the HUMAN feed the ASK ME board's note count. The
+          // same test as the ASK ME tab (shared/humanAsk, #454), so the board
+          // and the tab never disagree: any card not done, dismissals resolve.
+          const newAsk = arr.filter((t) => waitsOnHuman(t)).length;
+          // The mission floor's question cards: the same parse and rule as the inbox.
+          floorTasks = parseTasks(raw);
+          onLedger(floorTasks);
+          if (newAsk !== askCount) {
+            askCount = newAsk;
+            drawAskBoard(askPulse);
+          }
+          if (firstPoll) {
+            // cold start: no theatre, just show the truth
+            firstPoll = false;
+            visualTasks = new Map(ledger.map((t) => [t.id, { status: t.status, assignee: t.assignee }]));
+            redrawVisual();
+            lastLedger = ledger;
+            return;
+          }
+          const prev = new Map(lastLedger.map((t) => [t.id, t]));
+          let instant = false;
+          for (const t of ledger) {
+            const old = prev.get(t.id);
+            const oldS = old?.status;
+            if (oldS === t.status && old?.assignee === t.assignee) continue;
+            const after: BoardTask = { status: t.status, assignee: t.assignee };
+            let mv: BoardMove | null = null;
+            if (!old && (t.status === 'todo' || t.status === 'blocked')) {
+              const actor = actorFor(undefined, true);
+              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS[t.status], stand: t.status === 'blocked' ? PIN_STAND : TAKE_STAND, thought: 'pinning a new task 📌' };
+            } else if (oldS !== 'doing' && t.status === 'doing') {
+              const actor = actorFor(t.assignee, false);
+              if (actor && actor === t.assignee) mv = { kind: 'take', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.doing, stand: TAKE_STAND, thought: 'grabbing my task' };
+            } else if (t.status === 'done' && oldS !== 'done') {
+              const actor = actorFor(old?.assignee ?? t.assignee, false);
+              if (actor) mv = { kind: 'archive', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.done, stand: ARCHIVE_STAND, thought: 'filing it as done ✔' };
+            } else if (t.status === 'blocked' && oldS !== 'blocked') {
+              const actor = actorFor(old?.assignee ?? t.assignee, false);
+              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.blocked, stand: PIN_STAND, thought: 'this one is stuck 😤' };
+            }
+            if (mv && !busyActors.has(mv.actorId) && !moveQueue.some((q) => q.actorId === mv!.actorId)) {
+              if (!visualTasks.has(t.id) && mv.kind !== 'pin') visualTasks.set(t.id, { status: oldS ?? 'todo', assignee: old?.assignee });
+              moveQueue.push(mv);
+            } else {
+              visualTasks.set(t.id, after);
+              instant = true;
+            }
+          }
+          // removed cards vanish without theatre
+          for (const id of [...visualTasks.keys()]) {
+            if (!ledger.some((t) => t.id === id)) { visualTasks.delete(id); instant = true; }
+          }
+          if (instant) redrawVisual();
+          lastLedger = ledger;
+        } catch { /* keep the last drawing */ }
+      };
+      // Nobody sees the board while the floor is paused: skip those beats, and
+      // the pause effect polls once at once on resume. The interval stays.
+      if (!pausedRef.current) void pollTaskBoard();
+      const taskBoardPoll = setInterval(() => { if (!pausedRef.current) void pollTaskBoard(); }, 5000);
+      (app as any).__taskBoardPoll = taskBoardPoll;
+      taskBoardPollRef.current = () => { if (mountIdRef.current === mountId) void pollTaskBoard(); };
+
+      // An edited custom avatar repaints on the floor without a rebuild: every
+      // figure wearing it swaps frames. (A deleted one keeps its last frames
+      // until the next rebuild, the same grace the picker gives it.)
+      (app as any).__unsubAvatars = subscribeAvatars(() => {
+        for (const [id, rt] of runtimes) {
+          if (!isCustomAvatarId(rt.charName)) continue;
+          void theme.cast.getFrames(rt.charName).then((frames) => {
+            if (mountIdRef.current === mountId && runtimes.get(id) === rt) rt.character.setFrames(frames);
+          });
+        }
+      });
+
+      // Standard desks paint the 2×2 PC monitor two rows above the seat —
+      // give those a DeskScreen (lights up while seated) and a cup spot
+      // beside the monitor, exactly where the tileset's baked-in mug used
+      // to sit before we cleared it (desks start clean now; cups only exist
+      // where an agent actually carried one). Also used when the manager changes seats.
+      /** A click on an agent or its desk. One click selects it and plays a line in its mood;
+       *  a double-click (Pixi 8's click count) opens its workspace on the terminal and its
+       *  current card, so you see what it is doing. */
+      const clickAgent = (id: string, clicks: number): void => {
+        const st = useStore.getState();
+        if (clicks >= 2) {
+          st.navigate({ view: 'workspace', agentId: id, sub: 'terminal' });
+          const ticket = ticketOf(floorTasks.length ? floorTasks : readTaskLedger(), id);
+          if (ticket) st.openTaskDetail(ticket.id);
+          return;
+        }
+        st.select(id);
+        if (!prayer?.quiet()) speakAgent(id, floorTasks);
+      };
+
+      /** The desk's click target: the screen and the seat, invisible, under the characters
+       *  (so a click on the agent itself still lands on the agent). */
+      const placeDeskHit = (rt: Runtime, seatTile: Tile): void => {
+        const ts2 = mapRenderer.tileSize;
+        const r = rt.homeRect;
+        const x0 = Math.min(r.x, seatTile.x * ts2), y0 = Math.min(r.y, seatTile.y * ts2);
+        const x1 = Math.max(r.x + r.w, (seatTile.x + 1) * ts2), y1 = Math.max(r.y + r.h, (seatTile.y + 1) * ts2);
+        let g = rt.hit;
+        if (!g) {
+          g = new Graphics();
+          g.eventMode = 'static';
+          g.cursor = 'pointer';
+          g.zIndex = -0.5; // over the boardroom's floor button (-1), under every character
+          const id = rt.character.agentId;
+          g.on('pointertap', (ev) => {
+            ev.stopPropagation();
+            clickAgent(id, typeof ev.detail === 'number' && ev.detail > 0 ? ev.detail : 1);
+          });
+          charLayer.addChild(g);
+          rt.hit = g;
+        }
+        g.clear();
+        g.rect(x0, y0, x1 - x0, y1 - y0).fill({ color: 0xffffff, alpha: 0.001 });
+      };
+
+      const fitDesk = (rt: Runtime, seatTile: Tile): void => {
+        fitDeskArt(rt, seatTile);
+        placeDeskHit(rt, seatTile);
+      };
+      const fitDeskArt = (rt: Runtime, seatTile: Tile): void => {
+        const ts2 = mapRenderer.tileSize;
+        rt.homeRect = { x: seatTile.x * ts2, y: seatTile.y * ts2, w: ts2, h: ts2 };
+        if (mapRenderer.gidAt('furniture-above', seatTile.x, seatTile.y - 2) !== theme.monitor.offTopLeftGid) return;
+        const top = { x: seatTile.x, y: seatTile.y - 2 };
+        // On the rendered floor the monitor is where the render put it (its desk: one tile left, one down).
+        const shot = backdrop ? theme.backdrop?.screens.find((s) => s.desk[0] === top.x - 1 && s.desk[1] === top.y + 1) : undefined;
+        const rect = shot ? { x: shot.x - top.x * ts2, y: shot.y - top.y * ts2, w: shot.w, h: shot.h } : undefined;
+        rt.screen = new DeskScreen(mapRenderer, top, theme.monitor, rect);
+        charLayer.addChild(rt.screen.container);
+        // The glow hugs the screen: the render's rect, else the tile art's (DeskScreen TILE_SCREEN).
+        rt.homeRect = rect
+          ? { x: top.x * ts2 + rect.x, y: top.y * ts2 + rect.y, w: rect.w, h: rect.h }
+          : { x: top.x * ts2 + 3, y: top.y * ts2 + 5, w: 25, h: 12 };
+        rt.character.setCupSpot(rect ? { x: top.x * ts2 + 26, y: top.y * ts2 + 21 } : { x: top.x * ts2 + 18, y: top.y * ts2 + 23 });
+      };
+
+      const addCharacter = async (agent: Agent) => {
+        // A custom avatar or a preset is not in the theme's roster; castMemberFor
+        // gives it the same shape, and the painter draws it from its recipe.
+        const custom = theme.cast.byName[agent.character] ? undefined : castMemberFor(agent.character);
+        const charName = theme.cast.byName[agent.character] || custom ? agent.character : theme.cast.defaultCharacter;
+        const member = theme.cast.byName[charName] ?? custom ?? theme.cast.byName[theme.cast.defaultCharacter];
+        const seatIndex = claimSeat(agent);
+        const seatTile: Tile = (seatIndex != null ? seatTiles[seatIndex] : undefined)
+          ?? mapRenderer.getSpawnPoint('entrance')
+          ?? { x: 2, y: 2 };
+        const waitTile = waitTiles[(seatIndex ?? 0) % waitTiles.length];
+        let frames: Awaited<ReturnType<typeof theme.cast.getFrames>>;
+        try {
+          frames = await theme.cast.getFrames(charName);
+        } catch (err) {
+          // Give the seat back, or a failed load would hold it for good.
+          if (seatIndex != null) seatClaims.delete(seatIndex);
+          throw err;
+        }
+        // Bail if the agent was removed (or scene torn down) while loading.
+        if (mountIdRef.current !== mountId) return;
+        if (!useStore.getState().agents.some((a) => a.id === agent.id)) {
+          if (seatIndex != null) seatClaims.delete(seatIndex);
+          return;
+        }
+        const character = new Character({
+          agentId: agent.id,
+          displayName: agent.name,
+          mapRenderer,
+          frames,
+          seatTile,
+          seatDirection: facingForSeat(seatTile),
+          spawnTile: agent.isGod ? seatTile : entrance, // captain starts at the reserved chair; others walk in
+          glowColor: colors.accent[agent.accent] ?? hexToNumber(member.shirt),
+          onClick: (id, clicks) => clickAgent(id, clicks),
+          // Mission layout: a click on the agent's question card opens the answer popover in place.
+          onQuestionClick: (id, gx, gy) => {
+            const q = questions.get(id);
+            if (!mission || !q) return;
+            const o = floorOffset(host);
+            window.dispatchEvent(new CustomEvent('mc:bubble-question', {
+              detail: { agentId: id, taskId: q.taskId, qIndex: q.qIndex, x: Math.round(gx + o.x), y: Math.round(gy + o.y) }
+            }));
+          },
+          // Mission layout: a click on the agent's work card opens that card's detail.
+          onWorkCardClick: (_id, cardId) => {
+            if (!mission || !cardId) return;
+            useStore.getState().openTaskDetail(cardId);
+          },
+          bubbleArea: theme.art,
+        });
+        character.show(charLayer);
+        character.setAccountColor(accountColorOf(agent));
+        character.setShadow(shadowPose(dl));
+        character.setAmbient(ambient);
+        const tsSeat = mapRenderer.tileSize;
+        const rt: Runtime = {
+          character, seatIndex, waitTile, charName,
+          homeRect: { x: seatTile.x * tsSeat, y: seatTile.y * tsSeat, w: tsSeat, h: tsSeat }
+        };
+        fitDesk(rt, seatTile);
+        runtimes.set(agent.id, rt);
+        applyState(agent, rt, true);
+        refreshLive();
+      };
+
+      const removeCharacter = (id: string) => {
+        const rt = runtimes.get(id);
+        if (!rt) return;
+        releaseBreak(rt);                // free any café seat it was holding
+        releaseErrand(rt);               // and any idle errand it was running
+        releaseRun(rt);                  // and any coffee run in progress
+        // Facilities collects an abandoned mug (carried or parked on the desk)
+        // back onto the sideboard, so the finite cup stock can never leak away.
+        if (rt.character.isCarryingCup() || rt.character.hasCupOnDesk()) {
+          // The clamp guarantees "never leak", but a clamp that actually FIRES
+          // means the accounting double-counted somewhere — surface it instead
+          // of silently pinning the stock at the cap.
+          if (cleanCups >= MAX_CUPS) console.warn('[office] mug reclaim over cap — cup accounting drifted');
+          cleanCups = Math.min(MAX_CUPS, cleanCups + 1);
+          drawTray();
+        }
+        if (rt.seatIndex != null) seatClaims.delete(rt.seatIndex);
+        rt.screen?.destroy();
+        if (rt.props) { rt.props.parent?.removeChild(rt.props); rt.props.destroy(); rt.props = undefined; }
+        if (rt.led) { rt.led.parent?.removeChild(rt.led); rt.led.destroy(); rt.led = undefined; }
+        if (rt.hit) { rt.hit.parent?.removeChild(rt.hit); rt.hit.destroy(); rt.hit = undefined; }
+        rt.character.hide(0);
+        // give the fade-out a moment, then destroy
+        setTimeout(() => rt.character.destroy(), 700);
+        runtimes.delete(id);
+      };
+
+      // Map an agent's store state onto its on-floor character.
+      // ─── The meeting room (owner, 2026-12-08) ──────────────────────────────
+      // A meeting's team sits round the boardroom table until it ends: its chairs (the tiles the
+      // conference chairs stand on, facing the table) first, then open boardroom tiles. Each member's
+      // own desk comes back when the meeting ends. Clicking the room opens the meeting dialog.
+      const meetingChairs: Array<{ tile: Tile; dir: 'up' | 'down' | 'left' | 'right' }> = [];
+      for (let y = 0; y < mapRenderer.height; y++) {
+        for (let x = 0; x < mapRenderer.width; x++) {
+          const g = mapRenderer.gidAt('furniture-below', x, y);
+          if (g === 257 || g === 274) {
+            mapRenderer.markWalkable(x, y);
+            meetingChairs.push({ tile: { x, y }, dir: g === 257 ? 'down' : 'up' });
+          }
+        }
+      }
+      const boardZone = mapRenderer.getZone('boardroom');
+      if (boardZone) {
+        for (let y = boardZone.y; y < boardZone.y + boardZone.height; y++) {
+          for (let x = boardZone.x; x < boardZone.x + boardZone.width; x++) {
+            if (mapRenderer.isWalkable(x, y) && !meetingChairs.some((c) => c.tile.x === x && c.tile.y === y)) meetingChairs.push({ tile: { x, y }, dir: 'up' });
+          }
+        }
+      }
+      /** agent id → its meeting seat, while a meeting is on. */
+      const meetingSeat = new Map<string, { tile: Tile; dir: 'up' | 'down' | 'left' | 'right' }>();
+      /** agent id → its own desk, to go back to when the meeting ends. */
+      const meetingHome = new Map<string, { tile: Tile; dir: 'up' | 'down' | 'left' | 'right' }>();
+      let meetingName = '';
+
+      const applyState = (agent: Agent, rt: Runtime, force = false) => {
+        const changed = force
+          || rt.prevStatus !== agent.status
+          || rt.prevAction !== agent.action
+          || rt.prevCarrying !== agent.carrying
+          || rt.prevPrompt !== agent.lastPrompt;
+        if (!changed) return;
+        // Finishing real work (working/thinking/compacting → done) earns a
+        // little celebration before the avatar goes back to roaming — but only
+        // after a SUBSTANTIAL busy stretch (see CHEER_MIN_BUSY_MS): an inbox
+        // nudge or heartbeat reply that flips busy for a few seconds ends
+        // quietly instead of "celebrating" every few minutes over nothing.
+        const wasBusy = rt.prevStatus === 'working' || rt.prevStatus === 'thinking' || rt.prevStatus === 'compacting';
+        const isBusy = agent.status === 'working' || agent.status === 'thinking' || agent.status === 'compacting';
+        if (isBusy && !wasBusy) rt.busySince = Date.now();
+        const finishedWork = !force && !agent.isGod
+          && wasBusy && (agent.status === 'idle' || agent.status === 'success')
+          && rt.busySince !== undefined && Date.now() - rt.busySince >= CHEER_MIN_BUSY_MS;
+        if (!isBusy) rt.busySince = undefined;
+        rt.prevStatus = agent.status;
+        rt.prevAction = agent.action;
+        rt.prevCarrying = agent.carrying;
+        rt.prevPrompt = agent.lastPrompt;
+
+        const c = rt.character;
+        c.setBaseAlpha(agent.status === 'ghost' ? 0.5 : 1);
+
+        // In the prayer (prayerFloor.ts): the musalla owns the avatar until it lets go. Only the avatar: the
+        // agent's status, work and bubbles' content are untouched.
+        if (prayer?.holds(agent.id)) {
+          c.setStatusGlyph(prayerGlyph(agent.status));
+          if (rt.brk) releaseBreak(rt);
+          if (rt.err) releaseErrand(rt);
+          if (rt.run) releaseRun(rt);
+          return;
+        }
+
+        // The orchestrator keeps the reserved chair in every status.
+        if (agent.isGod) {
+          if (rt.brk) releaseBreak(rt);
+          if (rt.err) releaseErrand(rt);
+          if (rt.run) releaseRun(rt);
+          c.sitAtDesk(true);
+          c.setStatusGlyph(agent.status === 'blocked' ? 'blocked' : 'none');
+          c.showThought(activity(agent, t('office.activity.runningFloor')));
+          return;
+        }
+        // The secretary while a meeting researches: at its desk, thinking «بيدوّر…» (it is no meeting member). Not
+        // when it needs the human (blocked: to the door as ever) or is gone.
+        if (agent.isSecretary && researchingRef.current && agent.status !== 'blocked' && agent.status !== 'ghost') {
+          if (rt.brk) releaseBreak(rt);
+          if (rt.err) releaseErrand(rt);
+          if (rt.run) releaseRun(rt);
+          c.setStatusGlyph('none');
+          c.sitAtDesk(agent.status === 'working' || agent.status === 'thinking');
+          c.showThought(t('office.activity.researching'));
+          return;
+        }
+        // In a meeting: sit at the boardroom table whatever the status, except when the agent needs
+        // the human (blocked: to the door as ever). Working there reads as answering the meeting.
+        if (meetingSeat.has(agent.id) && agent.status !== 'blocked' && agent.status !== 'ghost') {
+          if (rt.brk) releaseBreak(rt);
+          if (rt.err) releaseErrand(rt);
+          if (rt.run) releaseRun(rt);
+          const busy = agent.status === 'working' || agent.status === 'thinking';
+          c.setStatusGlyph('none');
+          c.setBaseAlpha(1);
+          c.sitAtDesk(busy);
+          c.showThought(busy ? activity(agent) : t('meeting.thought', { name: meetingName }));
+          return;
+        }
+        // While an agent is on a coffee break the director owns its avatar — a
+        // mere idle/success refresh must not yank it back to wandering. Any
+        // other live status (work, blocked, …) cancels the break and falls
+        // through to normal handling, sending it back to its desk / the door.
+        if (rt.brk) {
+          if (agent.status === 'idle' || agent.status === 'success') {
+            c.setStatusGlyph(agent.status === 'success' ? 'success' : 'none');
+            return;
+          }
+          releaseBreak(rt);
+        }
+        // Same for an idle errand (watering, window, fridge…): idle refreshes
+        // leave it alone, real work cancels it and the agent heads to its desk.
+        if (rt.err) {
+          if (agent.status === 'idle' || agent.status === 'success') {
+            c.setStatusGlyph(agent.status === 'success' ? 'success' : 'none');
+            return;
+          }
+          releaseErrand(rt);
+        }
+        // And for a coffee run: real work cancels it mid-stride — a mug already
+        // in hand simply rides along to the desk (cupCarryHome parks it there).
+        if (rt.run) {
+          if (agent.status === 'idle' || agent.status === 'success') {
+            c.setStatusGlyph(agent.status === 'success' ? 'success' : 'none');
+            return;
+          }
+          releaseRun(rt);
+        }
+
+        // A thought cloud above the head shows what the agent is doing RIGHT NOW
+        // (its live `action`, e.g. "edit App.tsx"). Working → sit at the desk;
+        // blocked → walk to the door and flash "!"; done/idle → wander.
+        switch (agent.status) {
+          case 'working':
+          case 'thinking':
+            c.setStatusGlyph('none');
+            c.sitAtDesk(true);
+            c.showThought(activity(agent), agent.carrying);
+            break;
+          case 'waiting':
+            // Parked at the desk awaiting god / another agent — not actively
+            // working (no focus glow) and NOT at the door (that's reserved for
+            // agents that need the human).
+            c.setStatusGlyph('none');
+            c.sitAtDesk(false);
+            c.showThought(activity(agent, t('office.activity.waiting')), agent.carrying);
+            break;
+          case 'blocked':
+            c.setStatusGlyph('blocked');
+            c.showThought(activity(agent, t('office.activity.needsYou')));
+            c.walkToTile(rt.waitTile);
+            break;
+          case 'compacting':
+            // #5C — mid-/compact: stay put at the desk, "boxing up" glyph + thought,
+            // so an agent compacting context reads as busy rather than frozen.
+            c.setStatusGlyph('compacting');
+            c.sitAtDesk(true);
+            c.showThought(activity(agent, t('office.activity.compacting')));
+            break;
+          case 'looping':
+            // #5C — circuit-breaker armed (#6): hold position with the spinning
+            // warning glyph so a runaway agent is visible on the floor.
+            c.setStatusGlyph('looping');
+            c.sitAtDesk(false);
+            c.showThought(activity(agent, t('office.activity.looping')));
+            break;
+          case 'success':
+            c.setStatusGlyph('success');
+            if (agent.isGod) { c.hideThought(); c.sitAtDesk(true); break; }
+            c.startWandering();
+            if (finishedWork && !prayer?.quiet()) {
+              c.cheer();
+              c.showThought(t(CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]));
+            } else {
+              c.hideThought();
+            }
+            break;
+          case 'ghost':
+            c.setStatusGlyph('none');
+            c.hideThought();
+            c.setIdle();
+            break;
+          case 'sleeping':
+            // Asleep: dozes at its own desk, a little faded, under a small "z z"
+            // instead of a full "Sleeping" cloud. A floor of sleepers used to
+            // wander with a dozen wide clouds that sat on top of each other.
+            c.setStatusGlyph('none');
+            c.setBaseAlpha(0.8);
+            c.sitAtDesk(false);
+            c.showThought('z z');
+            break;
+          case 'idle':
+          default:
+            c.setStatusGlyph('none');
+            // The god runs the floor from its desk; everyone else wanders when idle.
+            if (agent.isGod) { c.sitAtDesk(true); c.showThought(activity(agent, t('office.activity.runningFloor'))); }
+            else if (finishedWork && !prayer?.quiet()) {
+              // Task done → a quick cheer on the spot, then back to roaming.
+              c.startWandering();
+              c.cheer();
+              c.showThought(t(CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]));
+            }
+            else { c.startWandering(); c.showThought(activity(agent, t('office.activity.idle'))); }
+            break;
+        }
+      };
+
+      const syncAgents = () => {
+        const { agents } = useStore.getState();
+        const present = new Set(agents.map((a) => a.id));
+        for (const id of Array.from(runtimes.keys())) {
+          if (!present.has(id)) removeCharacter(id);
+        }
+        for (const agent of agents) {
+          const rt = runtimes.get(agent.id);
+          if (!rt) {
+            if (!pendingAdds.has(agent.id)) {
+              pendingAdds.add(agent.id);
+              // finally, so a getFrames throw cannot keep the agent off the
+              // floor for good: the next sync tries again.
+              void addCharacter(agent)
+                .catch((err) => console.warn('[office] addCharacter failed', err))
+                .finally(() => {
+                  pendingAdds.delete(agent.id);
+                  // A paused floor draws the person in, so the floor can be whole.
+                  if (mountIdRef.current === mountId) drawOnceWhilePaused(app.ticker, pausedRef.current);
+                });
+            }
+          }
+          else {
+            rt.character.setName(agent.name);
+            rt.character.setAccountColor(accountColorOf(agent));
+            // A new face in the same seat (another model took the manager's role): swap frames in place.
+            const want = theme.cast.byName[agent.character] || castMemberFor(agent.character) ? agent.character : theme.cast.defaultCharacter;
+            if (want !== rt.charName) {
+              rt.charName = want;
+              void theme.cast.getFrames(want).then((frames) => {
+                if (mountIdRef.current === mountId && runtimes.get(agent.id) === rt && rt.charName === want) rt.character.setFrames(frames);
+              }).catch(() => { /* keep the old frames */ });
+            }
+            applyState(agent, rt);
+          }
+        }
+      };
+
+      syncAgents();
+      // The research step began or ended: repaint the secretary.
+      onResearchRef.current = () => {
+        if (mountIdRef.current !== mountId) return;
+        for (const a of useStore.getState().agents) {
+          const rt = a.isSecretary ? runtimes.get(a.id) : undefined;
+          if (rt) applyState(a, rt, true);
+        }
+      };
+      // Config's provider accounts changed: repaint each nameplate's shared-quota stripe.
+      (app as any).__unsubAccounts = subscribeAccounts(() => { if (mountIdRef.current === mountId) syncAgents(); });
+
+      /** Seat a meeting's team at the boardroom table, or send everyone home when it ends. */
+      const applyMeeting = (m: { name: string; members: string[]; until: number } | null): void => {
+        const touched = new Set<string>([...meetingSeat.keys()]);
+        for (const [id, home] of meetingHome) runtimes.get(id)?.character.setSeat(home.tile, home.dir);
+        meetingSeat.clear();
+        meetingHome.clear();
+        meetingName = m?.name ?? '';
+        if (m && m.until > Date.now()) {
+          let i = 0;
+          for (const id of m.members) {
+            const rt = runtimes.get(id);
+            const chair = meetingChairs[i];
+            if (!rt || !chair) continue;
+            i++;
+            meetingHome.set(id, { tile: rt.character.getDeskTile(), dir: rt.character.getSeatDirection() });
+            meetingSeat.set(id, chair);
+            rt.character.setSeat(chair.tile, chair.dir);
+            touched.add(id);
+          }
+        }
+        for (const a of useStore.getState().agents) {
+          const rt = runtimes.get(a.id);
+          if (rt && touched.has(a.id)) applyState(a, rt, true);
+        }
+      };
+      applyMeeting(useStore.getState().meeting);
+      const meetingTimer = setInterval(() => {
+        const m = useStore.getState().meeting;
+        if (m && m.until <= Date.now()) useStore.getState().setMeeting(null);
+      }, 5_000);
+      (app as any).__meetingTimer = meetingTimer;
+
+      // The boardroom is a button: a click on its floor opens the meeting dialog. It sits under the
+      // characters, so clicking an agent in there still selects the agent.
+      if (boardZone) {
+        const roomG = new Graphics();
+        roomG.eventMode = 'static';
+        roomG.cursor = 'pointer';
+        roomG.rect(boardZone.x * ts0, boardZone.y * ts0, boardZone.width * ts0, boardZone.height * ts0).fill({ color: 0xffffff, alpha: 0.001 });
+        roomG.zIndex = -1;
+        roomG.on('pointertap', (ev) => {
+          ev.stopPropagation();
+          if (routeMission('meeting')) return;
+          useStore.getState().setMeetingModalOpen(true);
+        });
+        charLayer.addChild(roomG);
+      }
+      // The musalla is a button too: a click on its floor opens the mosque scene (components/MosqueScene.tsx).
+      const musalla = theme.prayer?.zone;
+      if (musalla) {
+        const mosqueG = new Graphics();
+        mosqueG.eventMode = 'static';
+        mosqueG.cursor = 'pointer';
+        mosqueG.rect(musalla.x * ts0, musalla.y * ts0, musalla.w * ts0, musalla.h * ts0).fill({ color: 0xffffff, alpha: 0.001 });
+        mosqueG.zIndex = -1;
+        mosqueG.on('pointertap', (ev) => {
+          ev.stopPropagation();
+          useStore.getState().openOverlay('mosque');
+        });
+        charLayer.addChild(mosqueG);
+      }
+
+      // ─── The live map (mission layout) ─────────────────────────────────────
+      // One glow layer under the characters, redrawn only when what it shows
+      // changes (a status, a desk, the lens, the theme, the graphics budget),
+      // never per frame. Desk screens take the status colour (DeskScreen), a
+      // sleeper's goes off with a 'z', and the dark theme lays the 6% night
+      // tint over the whole floor.
+      const glowG = new Graphics();
+      glowG.eventMode = 'none';
+      glowG.zIndex = -2;
+      charLayer.addChild(glowG);
+      const tintG = new Graphics();
+      tintG.eventMode = 'none';
+      app.stage.addChild(tintG);
+      let glowKey = '';
+      let tintKey = '';
+      let graphicsLow = isSoftwareRenderer(currentRendererName());
+      const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      let reducedMotion = !!motionQuery?.matches;
+      let projects: LensProject[] = [];
+
+      const lensOf = (s: unknown): FloorLens => parseFloorLens((s as Record<string, unknown> | null)?.floorLens);
+
+      // Today's spend per agent, from the live telemetry (the Fleet employees
+      // table reads the same samples): the cold-start snapshot, then 'usage' pushes.
+      const costSamples = new Map<string, { usd: number; ts: number }>();
+      const foldCost = (s: { agentId: string; usd: number; ts: number } | null | undefined): boolean => {
+        if (!s || typeof s.agentId !== 'string') return false;
+        costSamples.set(s.agentId, { usd: s.usd, ts: s.ts });
+        return true;
+      };
+      const onCostSample = (): void => {
+        if (mission && lensOf(useStore.getState()) === 'cost') refreshLive();
+      };
+      void window.cth.telemetrySnapshot?.().then((snap) => {
+        if (mountIdRef.current !== mountId || !snap) return;
+        let any = false;
+        for (const s of snap.usage ?? []) any = foldCost(s) || any;
+        if (any) onCostSample();
+      }).catch(() => { /* collector not up: no cost figures */ });
+      const offTelemetry = window.cth.onTelemetryEvent?.((e) => {
+        if (e.kind === 'usage' && foldCost(e.sample)) onCostSample();
+      });
+
+      // The question card reads in the UI's language (the floor remounts when it changes).
+      const questionRtl = isRtlLanguage(i18n.language);
+      const questionMark = t('office.question.mark');
+
+      /** The cost lens's line for an agent: today's $ from telemetry, else "no cost". */
+      const costLine = (agent: Agent): string => {
+        const fig = costFigure(costToday(costSamples.get(agent.id), Date.now()), undefined);
+        if (!fig) return t('office.lens.noCost');
+        return fig.kind === 'usd' ? t('office.lens.usd', { amount: fig.amount }) : t('office.lens.tokens', { amount: fig.amount });
+      };
+
+      const drawTint = (): void => {
+        // In clock mode the daylight layer already carries the dark theme's nudge.
+        const alpha = mission && dayMode !== 'clock' ? nightTintFor(themeRef.current) : 0;
+        const key = `${alpha}:${app.screen.width}x${app.screen.height}`;
+        if (key === tintKey) return;
+        tintKey = key;
+        tintG.clear();
+        if (alpha > 0) tintG.rect(0, 0, app.screen.width, app.screen.height).fill({ color: NIGHT_TINT_COLOR, alpha });
+      };
+
+      /** The small floor beside an agent's workspace: drop the fine detail there. */
+      const isMini = (): boolean => useStore.getState().nav.view === 'workspace';
+
+      /** Project team rugs (mission): merged desk rugs per project, for glowG and the pennants. */
+      let teamRugs: Array<{ id: string; name: string; color: number; colorName: string; rects: Rect[] }> = [];
+      let teamKey = '';
+      const rugFor = (r: Runtime['homeRect']): Rect => ({ x: r.x - 5, y: r.y - 3, w: r.w + 10, h: r.h + 24 });
+      const computeRugs = (agents: Agent[]): typeof teamRugs => {
+        const out: typeof teamRugs = [];
+        for (const p of projects) {
+          if (!p.color || p.members.length === 0) continue;
+          const rects: Rect[] = [];
+          for (const a of agents) {
+            const rt = runtimes.get(a.id);
+            if (rt?.screen && inTeam(p.members, a.id, a.name)) rects.push(rugFor(rt.homeRect));
+          }
+          if (rects.length === 0) continue;
+          out.push({ id: p.id, name: p.name, color: accentByName[p.color], colorName: p.color, rects: rugRects(rects, 20) });
+        }
+        return out;
+      };
+
+      /** Desk props (deskProps.ts) for one desk: redrawn only when its key changes. */
+      const drawDeskProps = (agent: Agent, rt: Runtime, hidden: boolean, now: number, toolCalls: number | undefined): void => {
+        if (!rt.screen) return;
+        const props = deskProps({
+          status: agent.status,
+          toolCalls,
+          doneTasks: doneByAssignee.get(agent.id),
+          idleMs: rt.idleSince !== undefined ? now - rt.idleSince : 0
+        });
+        const r = rt.homeRect;
+        const k = `${hidden ? 'h' : deskPropsKey(props)}@${r.x},${r.y}`;
+        if (k === rt.propsKey) return;
+        rt.propsKey = k;
+        let g = rt.props;
+        if (!g) {
+          g = new Graphics();
+          g.eventMode = 'none';
+          charLayer.addChild(g);
+          rt.props = g;
+        }
+        g.clear();
+        g.tint = ambient;
+        g.zIndex = rt.screen.container.zIndex;
+        g.visible = !hidden;
+        if (hidden) return;
+        // used paper cups, nested in a little stack left of the monitor
+        const cx = Math.round(r.x - 5), cy = Math.round(r.y + r.h + 1);
+        for (let i = 0; i < props.cups; i++) {
+          g.rect(cx, cy - 4 - i * 2, 3, 4).fill(0xf3efe6);
+          g.rect(cx, cy - 4 - i * 2, 3, 1).fill(0xd9d2c4);
+        }
+        // sticky notes on the monitor's top edge
+        for (let i = 0; i < props.notes; i++) {
+          g.rect(Math.round(r.x + r.w - 4 - i * 4), Math.round(r.y - 2 + (i % 2)), 3, 3).fill(i % 2 ? 0xf2df8a : 0xf0a3a3);
+        }
+        // a small green check card right of the monitor
+        if (props.check) {
+          const kx = Math.round(r.x + r.w + 2), ky = Math.round(r.y + r.h - 4);
+          g.rect(kx, ky, 4, 4).fill(0xa8e0b0);
+          g.rect(kx + 1, ky + 2, 1, 1).fill(0x2f7d46);
+          g.rect(kx + 2, ky + 3, 1, 1).fill(0x2f7d46);
+          g.rect(kx + 3, ky + 1, 1, 2).fill(0x2f7d46);
+        }
+      };
+
+      /** The desk light (floorGlow.deskLed): a 2×2 LED with a faint halo at the screen's corner,
+       *  on its own Graphics with no ambient tint (a light stays lit at night). Redrawn only when
+       *  its key changes; the green one's breath is an alpha onTick moves. */
+      const drawDeskLed = (rt: Runtime, fs: ReturnType<typeof floorStatus>, motion: FloorMotion, hidden: boolean): void => {
+        const led = hidden ? null : deskLed(fs, motion);
+        const spot = deskLedSpot(rt.homeRect, !!rt.screen);
+        const k = led ? `${led.color}:${led.pulse ? 'p' : 's'}@${spot.x},${spot.y}` : '-';
+        rt.ledPulse = !!led?.pulse;
+        if (k === rt.ledKey) return;
+        rt.ledKey = k;
+        let g = rt.led;
+        if (!g) {
+          g = new Graphics();
+          g.eventMode = 'none';
+          charLayer.addChild(g);
+          rt.led = g;
+        }
+        g.clear();
+        g.visible = !!led;
+        g.alpha = 1;
+        if (!led) return;
+        // Over the screen and its props; a seat-only desk's light sits just under its agent.
+        g.zIndex = rt.screen ? rt.screen.container.zIndex + 0.5 : rt.homeRect.y + rt.homeRect.h - 1;
+        if (led.kind !== 'idle') g.rect(spot.x - 1, spot.y - 1, 4, 4).fill({ color: led.color, alpha: 0.3 });
+        g.rect(spot.x, spot.y, 2, 2).fill(led.color);
+      };
+
+      refreshLive = (): void => {
+        if (mountIdRef.current !== mountId) return;
+        const st = useStore.getState();
+        const theme = themeRef.current;
+        const mini = isMini();
+        const lens = mission ? lensOf(st) : null;
+        const lensProjectId = st.nav.lensProjectId;
+        // The project focus dims everyone off its team (no colouring needed).
+        const project = lensProjectId ? projects.find((p) => p.id === lensProjectId) : undefined;
+        const teamOnFloor = project ? st.agents.filter((a) => inTeam(project.members, a.id, a.name)).length : 0;
+        const motion = mission ? floorMotion(graphicsLow, reducedMotion) : 'full';
+        const outlineColor = project?.color ? accentByName[project.color] : null;
+        // Screen light on the floor: mission only, none on low graphics.
+        const spillA = mission && motion !== 'low' ? spillAlpha(dl.dark) : 0;
+        const now = Date.now();
+        const marks: Array<{ r: Runtime['homeRect']; glow: DeskGlow | null; outline: number | null; spill: number | null }> = [];
+        const key: string[] = [mission ? 'm' : 'c', theme, motion, String(Math.round(spillA * 100))];
+        const wallAgents: Array<{ id: string; isGod?: boolean; status: string }> = [];
+        for (const agent of st.agents) {
+          const rt = runtimes.get(agent.id);
+          if (!rt) continue;
+          const c = rt.character;
+          const q = mission ? questions.get(agent.id) : undefined;
+          const fs = floorStatus(agent.status, !!q);
+          const member = project ? inTeam(project.members, agent.id, agent.name) : false;
+          c.setGlyphTheme(mission ? theme : null);
+          if (mission) c.setQuestionStyle(theme, questionRtl, questionMark);
+          c.setMotion(motion);
+          c.setQuestion(q ? q.text : null);
+          // The work card (mission only): a question beats it, and the cost lens keeps the bubble for its figure.
+          const wc = mission && !q && lens !== 'cost' ? workCards.get(agent.id) : undefined;
+          c.setWorkCard(wc
+            ? workCardView(wc, t(statusWordKey(agentStatusWord(agent))), t('mission.floor.workCard.inReview'), questionRtl, st.selectedId === agent.id)
+            : null);
+          c.setThoughtsMuted(mission && thoughtsMuted(lens));
+          c.setLensText(mission && lens === 'cost' ? costLine(agent) : null);
+          c.setLensAlpha(mission ? focusAlpha(project?.id, member, teamOnFloor) : 1);
+          const busy = agent.status === 'working' || agent.status === 'thinking' || agent.status === 'compacting';
+          c.setCupSteam(busy);
+          if (busy) rt.idleSince = undefined;
+          else if (rt.idleSince === undefined) rt.idleSince = now;
+          if (rt.screen) {
+            // The floor's glow layer draws the halo, so the screen is never asked for its own.
+            rt.screen.setStatusColor(mission ? screenColor(fs, theme) : null);
+            rt.screen.setSleeping(mission && screenOff(fs));
+            rt.screen.setMotion({ reduced: motion !== 'full', lowGraphics: motion === 'low' });
+            // The real tool on the screen (Claude Code only; other CLIs keep the status motif).
+            rt.screen.setMotif(screenMotif(agent.carrying, fs));
+          }
+          drawDeskProps(agent, rt, mini, now, st.toolCounts?.[agent.id]);
+          drawDeskLed(rt, fs, floorMotion(graphicsLow, reducedMotion), mini);
+          wallAgents.push({ id: agent.id, isGod: agent.isGod, status: fs ?? 'ghost' });
+          const glow = mission ? deskGlow(fs, graphicsLow, theme) : null;
+          const outline = member ? outlineColor : null;
+          const spill = rt.screen && spillA > 0 ? screenColor(fs, theme) : null;
+          if (!glow && outline === null && spill === null) continue;
+          const r = rt.homeRect;
+          marks.push({ r, glow, outline, spill });
+          key.push(`${glow ? `${glow.color}/${glow.radius}/${glow.alpha}` : '-'}:${outline ?? '-'}:${spill ?? '-'}@${r.x},${r.y},${r.w},${r.h}`);
+        }
+        teamRugs = mission ? computeRugs(st.agents) : [];
+        const rugKey = teamRugs.map((rug) => `${rug.id}/${rug.color}/${rug.rects.map((r) => `${r.x},${r.y},${r.w},${r.h}`).join(';')}`).join('|');
+        key.push(`rugs:${rugKey}`);
+        const k = key.join('|');
+        if (k !== glowKey) {
+          glowKey = k;
+          glowG.clear();
+          // Team rugs first, under everything: a faint woven mat in the project colour.
+          for (const rug of teamRugs) {
+            for (const r of rug.rects) {
+              glowG.roundRect(r.x, r.y, r.w, r.h, 3).fill({ color: rug.color, alpha: 0.12 });
+              for (let yy = r.y + 2; yy < r.y + r.h - 2; yy += 4) glowG.rect(r.x + 2, yy, r.w - 4, 2).fill({ color: rug.color, alpha: 0.06 });
+              glowG.roundRect(r.x, r.y, r.w, r.h, 3).stroke({ color: rug.color, width: 1, alpha: 0.35 });
+            }
+          }
+          for (const { r, glow, outline, spill } of marks) {
+            // The screen's light on the desk and floor below it: a soft oval.
+            if (spill !== null) {
+              const cx = r.x + r.w / 2, cy = r.y + r.h + 7;
+              for (const ring of glowRings(8, spillA, 3)) {
+                glowG.ellipse(cx, cy, r.w * 0.6 + ring.pad, 4 + ring.pad * 0.5).fill({ color: spill, alpha: ring.alpha });
+              }
+            }
+            if (glow) {
+              for (const ring of glowRings(glow.radius, glow.alpha)) {
+                glowG.roundRect(r.x - ring.pad, r.y - ring.pad, r.w + ring.pad * 2, r.h + ring.pad * 2, ring.pad)
+                  .fill({ color: glow.color, alpha: ring.alpha });
+              }
+            }
+            if (outline !== null) glowG.rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6).stroke({ color: outline, width: 2, alpha: 0.9 });
+          }
+        }
+        // The pennants are DOM chips: send them again when the rugs move.
+        const tk = `${mini ? 'mini' : ''}${teamRugs.map((rug) => `${rug.id}:${rug.name}:${rug.rects[0].x},${rug.rects[0].y}`).join('|')}`;
+        if (tk !== teamKey) { teamKey = tk; scheduleHotspots(); }
+        // The manager's wall: mission only, not in the mini floor.
+        const wallOn = mission && !mini;
+        wallG.visible = wallOn;
+        if (wallOn) {
+          const tiles = bossWall(wallAgents);
+          const wk = `${theme}|${tiles.map((tl) => `${tl.id}:${tl.status}`).join(',')}`;
+          if (wk !== wallKey) { wallKey = wk; wallTiles = tiles; wallTheme = theme; drawWall(); }
+        }
+        // A paused floor is not on screen; the ticker draws all of this when it resumes.
+        drawTint();
+      };
+
+      /** Bring the light up to the clock (or the plain day): the darkness layer,
+       *  the shadows and the tint on everything drawn over it. Cheap when nothing changed. */
+      let dayKey = '';
+      const applyDaylight = (): void => {
+        if (mountIdRef.current !== mountId) return;
+        const next = dayMode === 'clock' ? daylight(new Date(), themeRef.current) : PLAIN_DAY;
+        const k = daylightKey(next);
+        if (k === dayKey) return;
+        dayKey = k;
+        dl = next;
+        mapRenderer.setDaylight(dl.dark, tintColor(dl));
+        ambient = ambientTint(dl);
+        const pose = shadowPose(dl);
+        for (const rt of runtimes.values()) {
+          rt.character.setShadow(pose);
+          rt.character.setAmbient(ambient);
+          if (rt.props) rt.props.tint = ambient;
+        }
+        for (const g of [calG, boardG, askG, trayG, sinkG]) g.tint = ambient;
+        for (const g of deskNoteG.values()) g.tint = ambient;
+        refreshLive();
+      };
+
+      onLedger = (tasks: HiveTask[]): void => {
+        const agents = useStore.getState().agents;
+        const god = agents.find((a) => a.isGod);
+        const next = new Map<string, { taskId: string; qIndex: number; text: string; askedAt: string }>();
+        for (const task of tasks) {
+          const open = openQuestion<HumanQA>(task);
+          if (!open) continue;
+          const qIndex = Array.isArray(task.humanQA) ? task.humanQA.indexOf(open) : -1;
+          // Whose ask it is: the entry's `from`, else the card's assignee (an id or a name);
+          // none, or "god", is the orchestrator's (shared/askMeBadge ownsAsk).
+          const who = askerOf(task).trim();
+          const lower = who.toLowerCase();
+          const agent = !who || lower === 'god'
+            ? god
+            : agents.find((a) => a.id === who) ?? agents.find((a) => a.name.trim().toLowerCase() === lower);
+          if (!agent) continue;
+          const askedAt = typeof open.askedAt === 'string' ? open.askedAt : '';
+          const was = next.get(agent.id);
+          if (was && was.askedAt > askedAt) continue; // the newest ask wins the card
+          next.set(agent.id, { taskId: task.id, qIndex, text: questionHeadline(open.q), askedAt });
+        }
+        questions = next;
+        refreshLive();
+      };
+
+      /** projects.json for the project lens: its team and colour. */
+      let projectsLoading = false;
+      const loadProjects = async (): Promise<void> => {
+        if (projectsLoading || typeof window.cth.projectsList !== 'function') return;
+        projectsLoading = true;
+        try {
+          const list = await window.cth.projectsList();
+          if (mountIdRef.current !== mountId) return;
+          projects = (Array.isArray(list) ? list : [])
+            .filter((p) => !!p && typeof p.id === 'string' && p.archived !== true)
+            .map((p): LensProject => ({
+              id: p.id,
+              name: typeof p.name === 'string' ? p.name : '',
+              members: Array.isArray(p.members) ? p.members.filter((m): m is string => typeof m === 'string') : [],
+              ...(isProjectColor(p.color) ? { color: p.color } : {})
+            }));
+          refreshLive();
+        } catch { /* keep the last list */ } finally {
+          projectsLoading = false;
+        }
+      };
+      const projectsPoll = setInterval(() => { if (mission && !pausedRef.current) void loadProjects(); }, 30_000);
+
+      // ─── Hotspots for the DOM chips ('mc:floor-hotspots') ─────────────────
+      // The clickable props and rooms as CSS px rects in the floor container
+      // (FloorEdge's box), sent on mount, resize and camera moves (throttled).
+      // 'mc:floor-hotspots-request' asks for them again (a chip layer mounting late).
+      const hotspotRects = (): FloorHotspot[] => {
+        const o = floorOffset(host);
+        const out: FloorHotspot[] = [];
+        const push = (kind: HotspotKind, x0: number, y0: number, x1: number, y1: number, extra?: Pick<FloorHotspot, 'id' | 'label' | 'color'>): void => {
+          const r = cssRect(x0 + o.x, y0 + o.y, x1 + o.x, y1 + o.y);
+          if (r) out.push({ kind, ...r, ...extra });
+        };
+        const fromLayer = (kind: HotspotKind, x: number, y: number, w: number, h: number, extra?: Pick<FloorHotspot, 'id' | 'label' | 'color'>): void => {
+          const a = charLayer.toGlobal({ x, y });
+          const b = charLayer.toGlobal({ x: x + w, y: y + h });
+          push(kind, a.x, a.y, b.x, b.y, extra);
+        };
+        const fromGraphics = (kind: HotspotKind, g: Graphics): void => {
+          const b = g.getBounds();
+          push(kind, b.minX, b.minY, b.maxX, b.maxY);
+        };
+        fromGraphics('board', boardG);
+        fromGraphics('calendar', calG);
+        fromGraphics('askme', askG);
+        fromLayer('clock', clockG.x, clockG.y, 16, 32); // the clock is in the art; its hit area is 16x32
+        if (boardZone) fromLayer('meeting', boardZone.x * ts0, boardZone.y * ts0, boardZone.width * ts0, boardZone.height * ts0);
+        const godSeat = seatTiles[GOD_SEAT];
+        if (godSeat) fromLayer('manager', (godSeat.x - 1) * ts0, (godSeat.y - 1) * ts0, 3 * ts0, 2 * ts0);
+        const cafe = mapRenderer.getZone('cafeteria');
+        if (cafe) fromLayer('cafe', cafe.x * ts0, cafe.y * ts0, cafe.width * ts0, cafe.height * ts0);
+        fromLayer('door', entrance.x * ts0, entrance.y * ts0, ts0, ts0);
+        // A pennant per project team, over its first rug (not in the mini floor).
+        if (mission && !isMini()) {
+          for (const rug of teamRugs) {
+            const r = rug.rects[0];
+            fromLayer('team', r.x, r.y, r.w, r.h, { id: rug.id, label: rug.name, color: rug.colorName });
+          }
+        }
+        return out;
+      };
+      let lastHotspots = '';
+      let hotspotTimer: ReturnType<typeof setTimeout> | null = null;
+      const emitHotspots = (force = false): void => {
+        if (mountIdRef.current !== mountId) return;
+        const rects = hotspotRects();
+        const key = JSON.stringify(rects);
+        if (!force && key === lastHotspots) return;
+        lastHotspots = key;
+        window.dispatchEvent(new CustomEvent('mc:floor-hotspots', { detail: { rects } }));
+      };
+      const scheduleHotspots = (): void => {
+        if (hotspotTimer !== null) return;
+        hotspotTimer = setTimeout(() => { hotspotTimer = null; emitHotspots(); }, 150);
+      };
+      const onHotspotsRequest = (): void => emitHotspots(true);
+      window.addEventListener('mc:floor-hotspots-request', onHotspotsRequest);
+      let camX = Number.NaN, camY = Number.NaN, camS = Number.NaN;
+
+      // The layout decides it all: read the config once and follow its changes.
+      const setMission = (on: boolean): void => {
+        if (on === mission) return;
+        mission = on;
+        if (on) void loadProjects();
+        refreshLive();
+      };
+      const onConfig = (c: Parameters<typeof configLayout>[0]): void => {
+        const layout = configLayout(c);
+        // Setting floorDaylight: 'clock' | 'day'; unset follows the layout (mission: clock).
+        dayMode = daylightMode((c as { floorDaylight?: unknown } | null | undefined)?.floorDaylight, layout);
+        setMission(layout === 'mission');
+        applyDaylight();
+        drawTint();
+      };
+      const offConfig = window.cth.onConfigChanged?.((c) => onConfig(c));
+      void window.cth.getConfig?.().then((c) => { if (mountIdRef.current === mountId) onConfig(c); }).catch(() => {});
+      // Low graphics: the processor draws this floor (its renderer), or the Graphics setting is CPU.
+      void graphicsStatusOnce().then((s) => {
+        const low = graphicsLow || s?.applied === 'cpu';
+        if (mountIdRef.current !== mountId || low === graphicsLow) return;
+        graphicsLow = low;
+        refreshLive();
+      });
+      const onMotionPref = (): void => { reducedMotion = !!motionQuery?.matches; refreshLive(); };
+      motionQuery?.addEventListener?.('change', onMotionPref);
+      onThemeRef.current = () => { applyDaylight(); refreshLive(); };
+      // Once a minute the light follows the clock (and long-idle desks get tidied).
+      const daylightTimer = setInterval(() => { if (!pausedRef.current) { applyDaylight(); refreshLive(); } }, 60_000);
+      daylightRef.current = () => { if (mountIdRef.current === mountId) { applyDaylight(); refreshLive(); } };
+      (app as any).__liveMap = () => {
+        offConfig?.();
+        offTelemetry?.();
+        clearInterval(projectsPoll);
+        clearInterval(daylightTimer);
+        daylightRef.current = null;
+        if (hotspotTimer !== null) clearTimeout(hotspotTimer);
+        window.removeEventListener('mc:floor-hotspots-request', onHotspotsRequest);
+        motionQuery?.removeEventListener?.('change', onMotionPref);
+        onThemeRef.current = null;
+      };
+      refreshLive();
+      applyDaylight();
+
+      // ─── The manager's office follows whoever is manager ──────────────────
+      // Seat 0 is the manager's. When the store's isGod moves to another agent,
+      // the old manager takes the first free desk and the new one walks into
+      // the manager's office (bossWall.ts planManagerSwap).
+      const moveToSeat = (id: string, rt: Runtime, seatIndex: number | null): void => {
+        rt.seatIndex = seatIndex;
+        const tile: Tile = (seatIndex != null ? seatTiles[seatIndex] : undefined) ?? entrance;
+        rt.waitTile = waitTiles[(seatIndex ?? 0) % waitTiles.length];
+        // The mug on the old desk goes back to the sideboard.
+        if (rt.character.hasCupOnDesk()) {
+          rt.character.setCupOnDesk(false);
+          cleanCups = Math.min(MAX_CUPS, cleanCups + 1);
+          drawTray();
+        }
+        rt.screen?.destroy();
+        rt.screen = undefined;
+        rt.character.setCupSpot(null);
+        if (rt.props) { rt.props.visible = false; rt.propsKey = undefined; }
+        fitDesk(rt, tile);
+        const dir = facingForSeat(tile);
+        if (meetingHome.has(id)) meetingHome.set(id, { tile, dir });
+        else rt.character.setSeat(tile, dir);
+      };
+      let lastGodId: string | null = useStore.getState().agents.find((a) => a.isGod)?.id ?? null;
+      const reseatManager = (): void => {
+        const agents = useStore.getState().agents;
+        const godId = agents.find((a) => a.isGod)?.id ?? null;
+        if (godId === lastGodId) return;
+        lastGodId = godId;
+        let holderId: string | null = null;
+        for (const [id, rt] of runtimes) if (rt.seatIndex === GOD_SEAT && id !== godId) holderId = id;
+        const newRt = godId ? runtimes.get(godId) : undefined;
+        if (!holderId && (!newRt || newRt.seatIndex === GOD_SEAT)) return;
+        // The old manager takes the first free desk: never the secretary's, so it is held out of the plan while free.
+        const heldOut = SECRETARY_SEAT > GOD_SEAT && !seatClaims.has(SECRETARY_SEAT) ? SECRETARY_SEAT : -1;
+        const plan = planManagerSwap(heldOut >= 0 ? [...seatClaims, heldOut] : seatClaims, seatTiles.length, holderId !== null, newRt ? newRt.seatIndex : undefined);
+        seatClaims.clear();
+        for (const i of plan.claims) if (i !== heldOut) seatClaims.add(i);
+        const holderRt = holderId ? runtimes.get(holderId) : undefined;
+        if (holderId && holderRt) moveToSeat(holderId, holderRt, plan.holderSeat);
+        if (godId && newRt) moveToSeat(godId, newRt, plan.newGodSeat);
+        for (const a of agents) {
+          if (a.id !== holderId && a.id !== godId) continue;
+          const rt = runtimes.get(a.id);
+          if (rt) applyState(a, rt, true);
+        }
+        refreshLive();
+        emitHotspots(true);
+      };
+
+      let lastSelected: string | null = useStore.getState().selectedId;
+      const unsubscribe = useStore.subscribe((s, prev) => {
+        // Reseat first, so a new manager arriving now finds seat 0 free.
+        if (s.agents !== prev.agents) { reseatManager(); syncAgents(); }
+        if (s.meeting !== prev.meeting) applyMeeting(s.meeting);
+        if (s.nav.lensProjectId !== prev.nav.lensProjectId && mission) void loadProjects();
+        if (s.agents !== prev.agents || s.nav !== prev.nav || lensOf(s) !== lensOf(prev)) refreshLive();
+        if (s.selectedId !== lastSelected) {
+          lastSelected = s.selectedId;
+          // The selected agent's work card shows the card's key.
+          if (mission) refreshLive();
+          const rt = s.selectedId ? runtimes.get(s.selectedId) : undefined;
+          if (rt) {
+            const p = rt.character.getPixelPosition();
+            camera.nudgeToward(p.x, p.y);
+          }
+        }
+      });
+      (app as any).__unsub = unsubscribe;
+
+      // Fly an envelope from a sender's desk to each recipient when the hive
+      // routes a message. Endpoints are snapshotted at spawn, so the paper flies
+      // a clean arc even if the avatars wander mid-flight. 'human' recipients
+      // (escalations) fly to the office door.
+      const ts = mapRenderer.tileSize;
+      const humanPos = { x: entrance.x * ts + ts / 2, y: entrance.y * ts + ts };
+      const posFor = (id: string): { x: number; y: number } | null => {
+        if (id === 'human') return humanPos;
+        const rt = runtimes.get(id);
+        return rt ? rt.character.getPixelPosition() : null;
+      };
+      const spawnHandoff = (fromId: string, toId: string, act: MessageAct, needsHuman: boolean) => {
+        if (envelopes.length >= MAX_ENVELOPES) return;
+        if (toId === fromId) return; // never mail yourself
+        const from = posFor(fromId);
+        const to = posFor(toId);
+        if (!from || !to) return; // sender or recipient not on the floor
+        // A short trail only in full motion, and not in the mini floor.
+        const trail = floorMotion(graphicsLow, reducedMotion) === 'full' && !isMini();
+        const env = new MessageEnvelope(from, to, act, needsHuman, { trail });
+        charLayer.addChild(env.container);
+        envelopes.push(env);
+      };
+
+      // Real path: the main-process router emits one event per routed message.
+      // Guarded so a stale preload bridge (e.g. before a dev-server restart adds
+      // this method) degrades to "no envelopes" rather than crashing the floor.
+      const offMessage = window.cth.onHiveMessage
+        ? window.cth.onHiveMessage((e) => {
+            for (const target of e.targets) spawnHandoff(e.from, target, e.act, e.needsHuman);
+            // The sender's tile on the manager's wall blinks (full motion only).
+            if (mission && floorMotion(graphicsLow, reducedMotion) === 'full' && wallTiles.some((tl) => tl.id === e.from)) wallBlink.set(e.from, 1.2);
+          })
+        : () => { /* onHiveMessage unavailable — real handoffs disabled this session */ };
+      // Demo path: with no live hive, the mock loop dispatches synthetic handoffs
+      // so the animation is still visible. Clearly demo-only, fed by mockEvents.ts.
+      const onDemoHandoff = (ev: Event) => {
+        const d = (ev as CustomEvent<{ from: string; to: string; act: MessageAct }>).detail;
+        if (d) spawnHandoff(d.from, d.to, d.act, false);
+      };
+      window.addEventListener('cth:demo-handoff', onDemoHandoff);
+      (app as any).__offMessage = () => {
+        offMessage();
+        window.removeEventListener('cth:demo-handoff', onDemoHandoff);
+      };
+
+      // Keep two nearby thought clouds from covering each other: stack the
+      // overlapping ones upward. Computed from each bubble's BASE rect (ignoring
+      // the lift already applied) so the result is stable frame-to-frame.
+      const resolveBubbleOverlaps = () => {
+        const items: Array<{ rt: Runtime; x: number; y: number; w: number; h: number }> = [];
+        for (const rt of runtimes.values()) {
+          const lay = rt.character.getThoughtLayout();
+          if (lay) items.push({ rt, ...lay });
+        }
+        if (items.length < 2) {
+          for (const it of items) it.rt.character.setThoughtLift(0);
+          return;
+        }
+        // Lower bubbles (greater bottom edge) and left-most ones hold their spot;
+        // the rest get pushed above them. Deterministic ordering → no flicker.
+        items.sort((a, b) => (b.y + b.h) - (a.y + a.h) || a.x - b.x);
+        const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+        const pad = 2;
+        // The bubbles' world clamp (ThoughtBubble.setPosition) slides one that would leave the map back down to
+        // here, so a stack pushed past it would land on the cards it clears: the work cards over a cluster of
+        // desks near the top edge read as one. Such a bubble goes below the ones it overlaps instead.
+        const top = theme.art.y + 1;
+        const settle = (it: { x: number; w: number; h: number }, from: number, up: boolean): number => {
+          let y = from;
+          let moved = true, guard = 0;
+          while (moved && guard++ < 12) {
+            moved = false;
+            for (const p of placed) {
+              const overlapX = it.x < p.x + p.w + pad && it.x + it.w + pad > p.x;
+              const overlapY = y < p.y + p.h + pad && y + it.h + pad > p.y;
+              if (overlapX && overlapY) { y = up ? p.y - it.h - pad : p.y + p.h + pad; moved = true; }
+            }
+          }
+          return y;
+        };
+        for (const it of items) {
+          let y = settle(it, it.y, true);
+          if (y < top) y = settle(it, it.y, false);
+          placed.push({ x: it.x, y, w: it.w, h: it.h });
+          it.rt.character.setThoughtLift(it.y - y);   // positive → shift up, negative → down
+        }
+      };
+
+      // ─── The season (0.5.5): Halloween on the floor ───────────────────────
+      // Built the first time the season is on and only shown or hidden after
+      // that, so Settings, General, Theme changes the floor as it is saved.
+      // Nothing is painted into the map: under 'none' the decor is never built
+      // and the floor is today's floor.
+      let decor: SeasonDecor | null = null;
+      const dressForSeason = (): void => {
+        const on = currentSeason() === 'halloween';
+        if (on && !decor) {
+          const tsD = mapRenderer.tileSize;
+          const spawns = [...mapRenderer.getAllSpawnPoints().values()];
+          const desks: Tile[] = [];
+          for (const name of theme.primarySeatNames) {
+            const seat = mapRenderer.getSpawnPoint(name);
+            if (!seat) continue;
+            if (mapRenderer.gidAt('furniture-above', seat.x, seat.y - 2) !== theme.monitor.offTopLeftGid) continue;
+            desks.push({ x: seat.x, y: seat.y - 2 });
+          }
+          // What hangs on the walls: the map's furniture, and the props drawn
+          // here in code (calendar, clock, task boards, Ask me). A red lamp
+          // never goes over one; the lamp needs about 4 px round its tile.
+          const hung = [calG, clockG, boardG, askG].map((g) => {
+            const b = g.getLocalBounds();
+            return { x0: g.x + b.minX, y0: g.y + b.minY, x1: g.x + b.maxX, y1: g.y + b.maxY };
+          });
+          const hungOver = (x: number, y: number): boolean => hung.some((r) =>
+            r.x0 < (x + 1) * tsD + 4 && r.x1 > x * tsD - 4 && r.y0 < (y + 1) * tsD && r.y1 > y * tsD);
+          decor = new SeasonDecor({
+            plan: planHalloween({
+              width: mapRenderer.width,
+              height: mapRenderer.height,
+              tileSize: tsD,
+              wallAt: (x, y) => mapRenderer.gidAt('walls', x, y),
+              isWalkable: (x, y) => mapRenderer.isWalkable(x, y),
+              desks,
+              machineStand: theme.coffee.machineStand,
+              sinkTile: theme.coffee.sinkTile,
+              decorAt: (x, y) => mapRenderer.gidAt('furniture-below', x, y) !== 0
+                || mapRenderer.gidAt('furniture-above', x, y) !== 0
+                || hungOver(x, y),
+              avoid: [
+                ...spawns,
+                ...theme.errandSpots.map((e) => e.stand),
+                theme.coffee.trayStand, theme.coffee.machineStand, theme.coffee.sinkStand
+              ]
+            }),
+            mapWidth: mapRenderer.width * tsD,
+            mapHeight: mapRenderer.height * tsD,
+            charLayer,
+            root: mapRenderer.getContainer(),
+            reducedMotion: typeof window.matchMedia === 'function'
+              && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          });
+        }
+        decor?.setOn(on);
+      };
+      dressForSeason();
+      // The cast changes clothes with the season (costumes.ts). design/season
+      // stamps the page before it tells anyone, so the painter already draws
+      // the new look here, and cast.ts keys its frames on the costume: every
+      // figure on the floor swaps frames where it stands, like an edited avatar.
+      const redressCast = (): void => {
+        for (const [id, rt] of runtimes) {
+          void theme.cast.getFrames(rt.charName).then((frames) => {
+            if (mountIdRef.current === mountId && runtimes.get(id) === rt) rt.character.setFrames(frames);
+          });
+        }
+      };
+      (app as any).__unsubSeason = subscribeSeason(() => { dressForSeason(); redressCast(); });
+
+      if (theme.prayer) {
+        prayer = createPrayerFloor({
+          layout: theme.prayer,
+          // A real meeting wins: its members stay at the boardroom table.
+          agents: () => useStore.getState().agents.filter((a) => !meetingSeat.has(a.id)),
+          runtime: (id) => runtimes.get(id),
+          recipeOf: (character) => { try { return resolveRecipe(character); } catch { return null; } },
+          now: () => Date.now(),
+          random: () => Math.random(),
+          onHold: (id) => {
+            const rt = runtimes.get(id);
+            if (!rt) return;
+            if (rt.brk) releaseBreak(rt);
+            if (rt.err) releaseErrand(rt);
+            if (rt.run) releaseRun(rt);
+          },
+          onRelease: (id) => {
+            const a = agentById(id);
+            const rt = runtimes.get(id);
+            if (a && rt) applyState(a, rt, true);
+          }
+        });
+      }
+      const onTick = (ticker: Ticker) => {
+        const dt = ticker.deltaMS / 1000;
+        camera.update(dt);
+        // The camera moved (a fit easing in, a nudge toward the selected agent): the hotspots follow, throttled.
+        if (world.x !== camX || world.y !== camY || world.scale.x !== camS) {
+          camX = world.x; camY = world.y; camS = world.scale.x;
+          scheduleHotspots();
+        }
+        decor?.update(dt);
+        // Thought clouds counter-scale against the camera so their text never
+        // renders below 1:1 screen size when the window/world shrinks.
+        const zoom = world.scale.x;
+        // The working desks' lights breathe (floorGlow.ledPulseAlpha); an alpha, never a redraw.
+        const ledT = performance.now() / 1000;
+        for (const rt of runtimes.values()) {
+          rt.character.setBubbleZoom(zoom);
+          rt.character.update(dt);
+          if (rt.ledPulse && rt.led) rt.led.alpha = ledPulseAlpha(ledT);
+        }
+        prayer?.update(dt);
+        updateCafeteria(dt);
+        updateCoffeeRuns(dt);
+        updateErrands(dt);
+        updateBossAura(dt);
+        updateDeskLife(dt);
+        updateBoardMoves(dt);
+        if (wallBlink.size > 0) {
+          for (const [id, left] of wallBlink) {
+            if (left - dt <= 0) wallBlink.delete(id);
+            else wallBlink.set(id, left - dt);
+          }
+          drawWall();
+        }
+        resolveBubbleOverlaps();
+        for (let i = envelopes.length - 1; i >= 0; i--) {
+          if (envelopes[i].update(dt)) {
+            envelopes[i].destroy();
+            envelopes.splice(i, 1);
+          }
+        }
+      };
+      app.ticker.add(onTick);
+      // Cap the frame rate. Pixi's ticker follows requestAnimationFrame, which on a
+      // ProMotion Mac means 120 Hz: the whole scene re-renders 120 times a second at
+      // `resolution: 2` (four times the pixels of a logical one), and onTick above
+      // runs every character and every subsystem that often. Measured on a 16-inch
+      // MacBook Pro, rAF delivers 120.5 fps, so that is exactly twice the work a
+      // 60 Hz machine does for a floor nobody can see move any faster.
+      //
+      // Nothing on the floor is worth that. Every animation here is authored in
+      // seconds against ticker.deltaMS, so capping changes how SMOOTH the motion is
+      // and never how fast anything happens — the exceptions were the camera's
+      // per-frame lerp and the walk's per-frame waypoint, both fixed at their source
+      // (see Camera.update and Character.updateWalk). Without those a capped floor
+      // would take five seconds to settle its fit after a window resize instead of
+      // 1.6, and its characters would walk at 83% speed.
+      app.ticker.maxFPS = FLOOR_MAX_FPS;
+      // init() is async: the floor may already be behind a fullscreen terminal
+      // or in a hidden window by the time we get here, and app.init() starts the
+      // ticker itself (and attaching the canvas puts Pixi's event listener on
+      // Ticker.system). Apply the pause to both.
+      applyFloorPause([app.ticker, Ticker.system], pausedRef.current);
+      drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
+
+      const resize = new ResizeObserver((entries) => {
+        for (const e of entries) {
+          const { width, height } = e.contentRect;
+          if (width === 0 || height === 0) continue;
+          app.renderer?.resize(width, height);
+          camera.setViewSize(width, height);
+          // A resize clears the canvas; a paused floor would stay blank, or show the camera half way to its new fit.
+          drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
+          drawTint();
+          scheduleHotspots();
+        }
+      });
+      resize.observe(host);
+      (app as any).__resize = resize;
+      scheduleHotspots();
+      // The floor is up: give the next crowded start-up a full budget again.
+      initRetriesRef.current = 0;
+    };
+
+    init().catch((err) => {
+      if (mountIdRef.current !== mountId) return;
+      const plan = planInitFailure(err, initRetriesRef.current);
+
+      // Pixi could not get a context — usually the GPU process restarting under
+      // us — and reports that as "this browser does not support WebGL". Retry
+      // through the same rebuild path an eviction uses; the half-built app is
+      // torn down by this effect's cleanup when the generation bump re-runs it.
+      if (plan.action === 'retry') {
+        initRetriesRef.current = plan.attempt;
+        console.warn(`[OfficeFloor] could not get a WebGL context (the GPU process may be restarting) — retrying, attempt ${plan.attempt}/${DEFAULT_MAX_INIT_RETRIES}`);
+        setTimeout(() => {
+          if (mountIdRef.current === mountId) setGlGeneration((n) => n + 1);
+        }, plan.delayMs);
+        return;
+      }
+
+      // Out of budget. The stack would say "does not support WebGL", which is
+      // both untrue and unactionable; say what actually helps instead.
+      if (plan.action === 'give-up') {
+        console.error(`[OfficeFloor] still no WebGL context after ${DEFAULT_MAX_INIT_RETRIES} retries:`, err);
+        host.appendChild(floorNote(
+          'The office floor could not get a GPU context.\n\n' +
+          'The GPU may still be restarting, or too many terminals are\n' +
+          'using it at once. Close a few agent terminals, or restart\n' +
+          'the app, to bring the floor back.'));
+        return;
+      }
+
+      console.error('[OfficeFloor] init failed:', err);
+      host.appendChild(floorNote(
+        'OfficeFloor failed to start:\n' + (err?.stack || err?.message || String(err))));
+    });
+
+    return () => {
+      mountIdRef.current++;
+      const a = appRef.current;
+      if (a) {
+        (a as any).__glRecovery?.();
+        (a as any).__resize?.disconnect?.();
+        try { (a as any).__unsub?.(); } catch { /* noop */ }
+        try { clearInterval((a as any).__meetingTimer); } catch { /* noop */ }
+        onResearchRef.current = null;
+        try { (a as any).__offMessage?.(); } catch { /* noop */ }
+        try { clearInterval((a as any).__taskBoardPoll); } catch { /* noop */ }
+      try { (a as any).__unsubAvatars?.(); } catch { /* noop */ }
+      try { (a as any).__unsubAccounts?.(); } catch { /* noop */ }
+        try { (a as any).__unsubSeason?.(); } catch { /* noop */ }
+        try { (a as any).__liveMap?.(); } catch { /* noop */ }
+        safeDestroy(a);
+      }
+      appRef.current = null;
+      taskBoardPollRef.current = null;
+      // Ticker.system is Pixi's, shared by the whole page: never leave it stopped
+      // for the next scene (a rebuild). The next init() stops it
+      // again if the floor is still paused.
+      try { Ticker.system.start(); } catch { /* noop */ }
+      while (host.firstChild) host.removeChild(host.firstChild);
+    };
+  }, [glGeneration, i18n.language]);
+
+  return (
+    <FloorEdge fill={hex(colors.ink[900])} hug={hug}>
+      {(inner) => {
+        const r = fitRect(inner.w, inner.h, OFFICE_FLOOR.w, OFFICE_FLOOR.h);
+        return <div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} />;
+      }}
+    </FloorEdge>
+  );
+}
+
+/** A message where the floor should be — the only thing the user sees when the
+ *  scene cannot run, so all three failure paths share one look. */
+function floorNote(text: string): HTMLDivElement {
+  const note = document.createElement('div');
+  note.style.cssText =
+    'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;' +
+    'padding:24px;color:#ffd0b5;font-family:monospace;font-size:13px;text-align:center;white-space:pre-wrap;';
+  note.textContent = text;
+  return note;
+}
+function hex(n: number): string { return '#' + n.toString(16).padStart(6, '0'); }
+function safeDestroy(app: Application) {
+  try { app.ticker?.stop(); } catch { /* noop */ }
+  try { app.destroy(true, { children: true }); } catch { /* noop */ }
+}

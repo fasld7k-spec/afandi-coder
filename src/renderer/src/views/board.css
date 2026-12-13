@@ -1,0 +1,421 @@
+/* The board (Mission Control, blueprint 3.5). Logical properties only: the
+   same rules lay out Arabic right-to-left and English left-to-right. Colours
+   come from the --mc-* roles and the --cth-* palette; a column's status
+   accent arrives as --mc-board-accent on the column (TasksKanban's). */
+
+.mc-board {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--mc-bg-stage);
+  color: var(--mc-text-1);
+  font-family: var(--mc-font-ui);
+}
+
+/* ---- the filter bar (44px) ------------------------------------------------ */
+
+.mc-board-bar {
+  flex-shrink: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 12px;
+  border-block-end: 1px solid var(--mc-divider);
+  flex-wrap: wrap;
+}
+.mc-board-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-3);
+}
+.mc-board-select,
+.mc-board-search {
+  font: inherit;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-1);
+  background: var(--mc-bg-sheet);
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  padding-block: 3px;
+  padding-inline: 8px;
+  max-inline-size: 200px;
+}
+.mc-board-search {
+  margin-inline-start: auto;
+  inline-size: 220px;
+  max-inline-size: 240px;
+}
+.mc-board-select:focus-visible,
+.mc-board-search:focus-visible,
+.mc-board-chip:focus-visible,
+.mc-board-link:focus-visible,
+.mc-board-card:focus-visible {
+  outline: none;
+  box-shadow: var(--mc-focus-ring);
+}
+
+.mc-board-chip {
+  font: inherit;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 3px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  background: var(--mc-bg-sheet);
+  color: var(--mc-text-2);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mc-board-chip:hover { color: var(--mc-text-1); }
+.mc-board-chip[aria-pressed="true"] {
+  color: var(--mc-text-1);
+  font-weight: 600;
+  background: var(--cth-sky-light);
+  box-shadow: inset 0 0 0 1px var(--cth-sky);
+}
+.mc-board-chip[data-tone="waiting"][aria-pressed="true"] {
+  background: var(--cth-coral-light);
+  box-shadow: inset 0 0 0 1px var(--cth-coral);
+}
+.mc-board-chip[data-tone="quiet"] { box-shadow: none; background: transparent; color: var(--mc-text-3); }
+.mc-board-chip-mark { font-weight: 700; color: var(--mc-danger-ink); }
+.mc-board-chip-count { font-family: var(--mc-font-mono); color: var(--mc-text-3); }
+.mc-board-kbd {
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-meta);
+  line-height: 1;
+  padding-block: 2px;
+  padding-inline: 4px;
+  border-radius: var(--mc-radius-1);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  color: var(--mc-text-3);
+}
+
+/* ---- columns ---------------------------------------------------------------- */
+
+.mc-board-cols-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+}
+.mc-board-cols {
+  display: grid;
+  /* 200px (was 260): four columns fit the stage at 1366 px wide instead of scrolling (9 Dec 2026). */
+  grid-template-columns: repeat(4, minmax(200px, 1fr));
+  gap: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+  min-inline-size: 100%;
+}
+.mc-board-cols[data-done-folded="true"] {
+  grid-template-columns: repeat(3, minmax(200px, 1fr)) minmax(160px, 180px);
+}
+.mc-board-cols[data-fill="true"] { flex: 1; min-height: 0; }
+
+.mc-board-col {
+  --mc-board-accent: var(--mc-divider); /* default; the column sets its own inline */
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--mc-bg-inbox);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  border-block-start: 3px solid var(--mc-board-accent, var(--mc-divider));
+}
+.mc-board-col[data-over="true"] { box-shadow: inset 0 0 0 2px var(--mc-board-accent, var(--mc-divider)); }
+
+.mc-board-col-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  font-family: var(--mc-font-head);
+  font-weight: 700;
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+}
+.mc-board-col-count {
+  margin-inline-start: auto;
+  font-family: var(--mc-font-mono);
+  font-weight: 400;
+  color: var(--mc-text-3);
+}
+.mc-board-link {
+  font: inherit;
+  font-weight: 400;
+  font-size: var(--mc-fs-meta);
+  border: 0;
+  background: transparent;
+  color: var(--mc-text-3);
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+.mc-board-col-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 0 8px;
+  padding-inline: 8px;
+}
+.mc-board-cols:not([data-fill="true"]) .mc-board-col-body { overflow: visible; }
+.mc-board-col-empty {
+  text-align: center;
+  padding-block: 8px;
+  color: var(--mc-text-3);
+  font-size: var(--mc-fs-caption);
+}
+.mc-board-drop {
+  min-height: 58px;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--cth-ink-300);
+  color: var(--mc-text-3);
+  font-size: var(--mc-fs-caption);
+  text-align: center;
+  padding-inline: 8px;
+}
+
+/* Done, folded to a count. */
+.mc-board-done-fold {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-block-start: 12px;
+  background: var(--cth-mint-light);
+  font-size: var(--mc-fs-small);
+}
+.mc-board-done-count {
+  font-family: var(--mc-font-mono);
+  font-size: 28px;
+  line-height: 1.1;
+  color: var(--mc-success-ink);
+}
+.mc-board-done-label { font-weight: 600; }
+.mc-board-done-note { font-size: var(--mc-fs-caption); color: var(--mc-text-3); text-align: center; padding-inline: 6px; }
+
+/* ---- card ---------------------------------------------------------------- */
+
+.mc-board-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-1);
+  color: var(--mc-text-1);
+  font: inherit;
+  text-align: start;
+  cursor: grab;
+}
+.mc-board-card:hover { box-shadow: inset 0 0 0 1px var(--cth-ink-500), 2px 2px 0 var(--mc-shadow-1-color); }
+.mc-board-card:active { cursor: grabbing; }
+.mc-board-card[data-dragging="true"] { opacity: 0.45; }
+
+.mc-board-card-id {
+  font-family: var(--mc-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mc-text-3);
+  padding-inline-end: 18px;
+  align-self: start;
+}
+.mc-board-card-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  margin-block: 2px 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+/* "Done when" (G2): the card's first checks, one line each, an open box before each. The card (a <button>) does not
+   stretch its children, so this block and the two-writers line stretch themselves to the card's width: otherwise
+   they grow to their longest line and run past the card (cut at the start in Arabic), and no ellipsis applies. */
+.mc-board-card-checks {
+  align-self: stretch;
+  max-inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-block-end: 6px;
+  min-inline-size: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+.mc-board-card-check {
+  display: block;
+  position: relative;
+  padding-inline-start: 14px;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+.mc-board-card-check::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 50%;
+  inline-size: 8px;
+  block-size: 8px;
+  margin-block-start: -5px;
+  box-shadow: inset 0 0 0 1px var(--mc-text-3);
+}
+.mc-board-card-check[data-more="true"] { color: var(--mc-text-3); }
+.mc-board-card-check[data-more="true"]::before { content: none; }
+/* Two solutions (G3): a card solved twice names both writers on one line. */
+.mc-board-card-twice {
+  align-self: stretch;
+  max-inline-size: 100%;
+  display: block;
+  margin-block-end: 6px;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 600;
+  color: var(--mc-text-2);
+}
+.mc-board-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+  min-inline-size: 0;
+}
+.mc-board-avatar {
+  inline-size: 20px;
+  block-size: 20px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--mc-radius-1);
+  background: var(--cth-cream-200);
+}
+.mc-board-avatar-initial { font-size: 11px; font-weight: 700; color: var(--mc-text-2); }
+.mc-board-card-who {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-board-card-who[data-none="true"] { color: var(--mc-text-3); }
+.mc-board-card-prio { margin-inline-start: auto; display: inline-flex; }
+
+/* The coral corner: this card waits on the person. */
+.mc-board-flag {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 22px;
+  block-size: 22px;
+  background: linear-gradient(to bottom left, var(--cth-coral) 50%, transparent 50%);
+  color: var(--mc-on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.mc-board-flag > span {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 3px;
+}
+[dir="rtl"] .mc-board-flag {
+  background: linear-gradient(to bottom right, var(--cth-coral) 50%, transparent 50%);
+}
+
+/* ---- swimlanes ---------------------------------------------------------- */
+
+.mc-board-lanes {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-block-end: 12px;
+}
+.mc-board-lane-head {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 10px 0;
+  padding-inline: 12px;
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-section);
+  line-height: var(--mc-lh-section);
+}
+.mc-board-lane-count {
+  font-family: var(--mc-font-mono);
+  font-weight: 400;
+  font-size: var(--mc-fs-caption);
+  color: var(--mc-text-3);
+}
+
+/* ---- empty states ------------------------------------------------------- */
+
+.mc-board-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--mc-text-2);
+  font-size: var(--mc-fs-small);
+}
+.mc-board-empty p { margin: 0; max-inline-size: 420px; }
+.mc-board-empty-title {
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-section);
+  color: var(--mc-text-1);
+}
+.mc-board-none {
+  margin: 0;
+  padding: 16px;
+  color: var(--mc-text-3);
+  font-size: var(--mc-fs-small);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mc-board-card { transition: box-shadow var(--mc-dur-row-open, 120ms) var(--mc-ease, ease-out); }
+}

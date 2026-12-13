@@ -1,0 +1,107 @@
+/* Self-hosted typography.
+ *
+ * These three faces used to load from fonts.googleapis.com at runtime. Both that
+ * host and fonts.gstatic.com are blocked in mainland China, so the app booted
+ * there with every face silently falling back: the Press Start 2P brand chrome
+ * rendered as generic monospace and the whole UI looked broken to exactly the
+ * users we had just added a zh-CN locale for. A desktop app should not need the
+ * network to render its own typography, so the files ship inside the bundle.
+ *
+ * Latin subsets only, and Inter/JetBrains Mono are VARIABLE fonts, so one file
+ * per family covers weights 400 to 700. 84KB for all three. CJK is deliberately
+ * NOT bundled: a full CJK face is 8-10MB, which is not worth it when every OS
+ * we ship on already has a good one. The token stacks in tokens.css name those
+ * system faces instead. The Arabic subsets (redesign phase 0) are small enough
+ * to ship and are bundled below.
+ *
+ * Vite hashes and inlines these URLs at build time, so the paths below are
+ * source paths, not runtime ones. */
+
+@font-face {
+  font-family: 'Press Start 2P';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/press-start-2p-latin-400.woff2') format('woff2');
+  /* Latin only, so the brand face can never be picked for an Arabic (or CJK)
+     glyph: those fall through to the next family in the stack. */
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  /* Variable: one file answers every weight the design tokens ask for. */
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('../assets/fonts/inter-latin-var.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-latin-var.woff2') format('woff2');
+}
+
+/* ── Arabic (redesign phase 0, blueprint 4.2) ───────────────────────────────
+   IBM Plex Sans Arabic (UI, 400/500/600) and Readex Pro (headings, variable),
+   Arabic subsets bundled like the Latin faces above (about 160KB for the four
+   files). The bundled url comes first; the local() sources after it only
+   matter if a file ever fails to load. unicode-range keeps these faces to
+   Arabic runs, so Latin text never reaches them. */
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/ibm-plex-sans-arabic-400.woff2') format('woff2'), local('IBM Plex Sans Arabic'), local('IBMPlexSansArabic-Regular');
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../assets/fonts/ibm-plex-sans-arabic-500.woff2') format('woff2'), local('IBM Plex Sans Arabic Medium'), local('IBMPlexSansArabic-Medium');
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/ibm-plex-sans-arabic-600.woff2') format('woff2'), local('IBM Plex Sans Arabic SemiBold'), local('IBMPlexSansArabic-SemiBold');
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F;
+}
+
+@font-face {
+  font-family: 'Readex Pro';
+  font-style: normal;
+  /* Variable: one file answers 400 to 600. */
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('../assets/fonts/readex-pro-arabic-var.woff2') format('woff2'), local('Readex Pro');
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F;
+}
+
+/* The Arabic stacks, and the token stacks they replace for an Arabic page.
+   Gated on :lang(ar) (i18n/useDirection stamps lang on <html>), so a user in
+   any other language keeps exactly the stacks in tokens.css. Latin stays in
+   Inter / JetBrains Mono / Press Start 2P: those come first and carry no
+   Arabic glyphs, so only the Arabic runs reach the faces named here.
+   [lang]:lang(ar) outranks tokens.css's :root, which is imported after this. */
+:root {
+  --mc-font-arabic: "IBM Plex Sans Arabic", "Readex Pro", "Segoe UI", Tahoma, "Geeza Pro", "Noto Naskh Arabic", sans-serif;
+  --mc-font-arabic-head: "Readex Pro", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", "Noto Naskh Arabic", sans-serif;
+}
+[lang]:lang(ar) {
+  --cth-font-ui:      "Inter", "IBM Plex Sans Arabic", "Readex Pro", "Segoe UI", Tahoma, "Geeza Pro", "Noto Naskh Arabic", sans-serif;
+  --cth-font-display: "Press Start 2P", "Readex Pro", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", "Noto Naskh Arabic", monospace;
+  --cth-font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "IBM Plex Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", "Noto Naskh Arabic", monospace;
+  --mc-font-head:     "Readex Pro", "Inter", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+}

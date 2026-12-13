@@ -1,0 +1,58 @@
+/* The one tab strip (components/ui/Tabs.tsx). 36px, underline on the
+   selected tab, logical properties only so it mirrors in Arabic. */
+
+.mc-ui-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 36px;
+  flex-shrink: 0;
+  padding-inline: 10px;
+  border-block-end: 1px solid var(--mc-divider);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mc-ui-tabs::-webkit-scrollbar { height: 0; }
+
+.mc-ui-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding-inline: 12px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+  color: var(--mc-text-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mc-ui-tab:hover { color: var(--mc-text-1); }
+.mc-ui-tab[aria-selected="true"] {
+  color: var(--mc-text-1);
+  font-weight: 600;
+  border-block-end-color: var(--mc-text-1);
+}
+.mc-ui-tab:disabled { cursor: default; opacity: 0.5; }
+.mc-ui-tab:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+.mc-ui-tab-icon { display: inline-flex; line-height: 0; }
+
+/* A quiet count (how many employees, projects, archived): neutral, never the
+   P0 red, which the app keeps for counts that need the person now. */
+.mc-ui-tab-badge {
+  display: inline-block;
+  min-width: 16px;
+  padding-inline: 5px;
+  border-radius: var(--mc-radius-pill);
+  background: var(--mc-bg-sheet);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  color: var(--mc-text-2);
+  font-size: var(--mc-fs-meta);
+  line-height: 15px;
+  font-weight: 400;
+  text-align: center;
+}

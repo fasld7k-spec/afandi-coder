@@ -1,0 +1,381 @@
+/* The mission shell (blueprint 2.1). Logical properties only: the grid and
+   every inline side follow the document direction, so Arabic mirrors itself.
+   Colours, sizes and layers come from the --mc-* layer in design/tokens.css. */
+
+.mc-shell {
+  display: grid;
+  grid-template-rows: var(--mc-bar-h) minmax(0, 1fr);
+  /* grid-template-columns is set inline: rail, splitter, stage, splitter, inbox. */
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--mc-bg-app);
+  color: var(--mc-text-1);
+  font-family: var(--mc-font-ui);
+}
+
+.mc-region-bar         { grid-row: 1; grid-column: 1 / -1; min-width: 0; min-height: 0; }
+.mc-region-rail        { grid-row: 2; grid-column: 1; }
+.mc-region-split-start { grid-row: 2; grid-column: 2; }
+.mc-region-stage       { grid-row: 2; grid-column: 3; }
+.mc-region-split-end   { grid-row: 2; grid-column: 4; }
+.mc-region-inbox       { grid-row: 2; grid-column: 5; }
+
+.mc-region-rail,
+.mc-region-stage,
+.mc-region-inbox {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.mc-region-rail {
+  background: var(--mc-bg-rail);
+  border-inline-end: 1px solid var(--mc-divider);
+}
+
+.mc-region-inbox {
+  background: var(--mc-bg-inbox);
+  border-inline-start: 1px solid var(--mc-divider);
+}
+
+/* The inbox over the floor (office cleanup 2026-12-10, audit F15): a drawer
+   from the end side, under the command bar, over the floor and the folded
+   column, so the office keeps its width. It ends above the order line (its
+   height and the gap under it), so Send and Receipts stay in reach while it is open. */
+.mc-inbox-drawer {
+  position: fixed;
+  inset-block: var(--mc-bar-h) calc(var(--mc-order-h) + var(--mc-gap-zone));
+  inset-inline-end: 0;
+  max-width: calc(100vw - 112px);
+  z-index: var(--mc-z-inbox-float);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--mc-bg-inbox);
+  border-inline-start: 1px solid var(--mc-divider);
+  box-shadow: var(--mc-elev-2);
+}
+/* While the plan ribbon shows (it sits on the order line), the drawer ends above
+   it as well, so its «Open the plan» link at the inline end stays in reach. */
+.mc-shell:has(.mc-plan-ribbon) ~ .mc-inbox-drawer {
+  inset-block-end: calc(var(--mc-order-h) + var(--mc-gap-zone) + var(--mc-ribbon-h));
+}
+
+/* ---- splitters ---------------------------------------------------------- */
+
+.mc-region-split-start,
+.mc-region-split-end { min-height: 0; display: flex; }
+
+.mc-splitter {
+  flex: 1;
+  cursor: ew-resize;
+  touch-action: none;
+  position: relative;
+  background: transparent;
+  outline: none;
+}
+.mc-splitter::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
+  width: 2px;
+  background: transparent;
+  transition: background var(--mc-dur-row-open) var(--mc-ease);
+}
+.mc-splitter:hover::after,
+.mc-splitter[data-active]::after { background: var(--cth-ink-300); }
+.mc-splitter:focus-visible { box-shadow: var(--mc-focus-ring); }
+
+/* ---- stage -------------------------------------------------------------- */
+
+.mc-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  background: var(--mc-bg-stage);
+}
+
+.mc-stage-body {
+  position: relative;
+  min-height: 0;
+  margin: var(--mc-gap-zone);
+  margin-block-end: 0;
+}
+
+/* The floor's box never changes size or parent; other views just cover it. */
+.mc-stage-floor {
+  position: absolute;
+  inset: 0;
+  z-index: var(--mc-z-floor);
+}
+.mc-stage-floor[data-hidden] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.mc-stage-view {
+  position: absolute;
+  inset: 0;
+  z-index: var(--mc-z-floor-chrome);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--mc-bg-stage);
+}
+
+.mc-fill { width: 100%; height: 100%; background: var(--mc-bg-stage); }
+
+.mc-floor-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.mc-floor-empty-card { pointer-events: auto; width: 360px; }
+.mc-floor-empty-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mc-floor-empty-body p { margin: 0; font-size: var(--mc-fs-small); line-height: var(--mc-lh-small); }
+.mc-inline-icon { display: inline-flex; gap: 6px; align-items: center; }
+
+.mc-view-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.mc-view-fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mc-view-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  color: var(--mc-text-2);
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+}
+.mc-view-empty p { margin: 0; max-width: 420px; }
+.mc-view-empty .mc-view-empty-title {
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-section);
+  line-height: var(--mc-lh-section);
+  color: var(--mc-text-1);
+}
+.mc-view-note {
+  margin: 0;
+  padding: 16px;
+  color: var(--mc-text-3);
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+}
+
+/* ---- simple tabs (knowledge) ------------------------------------------- */
+
+.mc-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-block-end: 1px solid var(--mc-divider);
+}
+.mc-tab {
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  background: transparent;
+  color: var(--mc-text-2);
+  cursor: pointer;
+}
+.mc-tab[aria-selected="true"] {
+  background: var(--mc-bg-sheet);
+  color: var(--mc-text-1);
+  box-shadow: var(--mc-elev-1);
+}
+.mc-tab:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-tabs-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+/* MemoryPanel places itself at the bottom of its box; give it one to fill. */
+.mc-memory-box { position: relative; flex: 1; min-height: 480px; }
+
+/* ---- projects ----------------------------------------------------------- */
+
+.mc-projects { padding: 16px; gap: 12px; }
+.mc-projects-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mc-projects-head h2 {
+  margin: 0;
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-view);
+  line-height: var(--mc-lh-view);
+  font-weight: 600;
+}
+.mc-projects-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mc-project-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  min-height: var(--mc-row-agent);
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-1);
+}
+.mc-project-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mc-project-name { font-size: var(--mc-fs-body); line-height: var(--mc-lh-body); font-weight: 600; }
+.mc-project-goal {
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-project-count { font-size: var(--mc-fs-caption); color: var(--mc-text-2); white-space: nowrap; }
+
+/* ---- the two bars under the stage -------------------------------------- */
+
+.mc-plan-ribbon {
+  height: var(--mc-ribbon-h);
+  margin-inline: var(--mc-gap-zone);
+  border-block-end: 1px solid var(--mc-divider);
+}
+
+.mc-order-line {
+  height: var(--mc-order-h);
+  margin: var(--mc-gap-zone);
+  margin-block-start: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: 8px;
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-2);
+}
+.mc-order-line-door {
+  flex: 1;
+  height: 36px;
+  padding-inline: 8px;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  font-size: var(--mc-fs-body);
+  color: var(--mc-text-3);
+  cursor: text;
+}
+.mc-order-line-door:disabled { cursor: default; }
+.mc-order-line-door:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+/* The order box draws no ring of its own (a ring inside a 52px bar crowds the
+   text); the whole bar takes the focus ring instead, for a click as much as
+   for Tab, as .cth-input does (global.css). The bar's buttons get the focus
+   colour, not only the faint global outline. */
+.mc-order-line-box:focus,
+.mc-order-line-box:focus-visible { outline: none; }
+.mc-order-line:has(.mc-order-line-box:focus) { box-shadow: var(--mc-focus-ring), var(--mc-elev-2); }
+/* An outline, not a box-shadow: the chips' inline box-shadow would win. */
+.mc-order-line button:not(.mc-order-line-door):focus-visible { outline: var(--mc-focus-width) solid var(--mc-focus); outline-offset: var(--mc-focus-offset); }
+
+/* ---- inbox region ------------------------------------------------------- */
+
+/* 9 Dec 2026: the old panel head's `.mc-inbox-head` / `.mc-inbox-title` rules were removed. Nothing
+   used them any more (the head is `.mc-inbox-heading`, inbox.css), but `.mc-inbox-title` still
+   matched every inbox item's title, turned it inline-flex and so cut long titles mid-letter with no
+   ellipsis. */
+.mc-inbox-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.mc-count-pill {
+  display: inline-block;
+  min-width: 18px;
+  padding-inline: 6px;
+  border-radius: var(--mc-radius-pill);
+  background: var(--mc-p0);
+  color: var(--mc-on-accent);
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-meta);
+  line-height: 16px;
+  text-align: center;
+}
+
+.mc-icon-btn,
+.mc-inbox-fold-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--mc-text-2);
+  cursor: pointer;
+  border-radius: var(--mc-radius-1);
+}
+.mc-icon-btn { width: 28px; height: 28px; }
+.mc-icon-btn:hover,
+.mc-inbox-fold-btn:hover { background: var(--mc-bg-sheet); color: var(--mc-text-1); }
+.mc-icon-btn:focus-visible,
+.mc-inbox-fold-btn:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+.mc-inbox-fold-btn {
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px auto 0;
+  width: 40px;
+  padding-block: 8px;
+}
+
+[dir="rtl"] .mc-flip-rtl { transform: scaleX(-1); }
+
+/* ---- the plain confirm sheet ------------------------------------------- */
+
+.mc-scrim {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--mc-scrim);
+}
+.mc-confirm { width: min(420px, calc(100vw - 32px)); }
+.mc-confirm-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.mc-confirm-body p { margin: 0; font-size: var(--mc-fs-small); line-height: var(--mc-lh-small); }
+.mc-confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-splitter::after { transition: none; }
+}
+
+/* The command bar on a normal laptop width: the lights and the delivery switch drop their words
+ * (the tooltip and aria-label still say them), so the breadcrumb and the search keep their room. */
+@media (max-width: 1599px) {
+  .mc-bar-label { display: none; }
+}

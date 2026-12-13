@@ -1,0 +1,442 @@
+/* Design tokens — mirrors tokens.ts. Update both together. */
+:root {
+  /* Base */
+  --cth-cream-50:  #FFFDF5;
+  --cth-cream-100: #FFF8E7;
+  --cth-cream-200: #F4E9C7;
+  --cth-cream-300: #E8D9A0;
+  --cth-paper-100: #FCFAF0;
+  --cth-paper-200: #F0EAD2;
+
+  /* Ink */
+  --cth-ink-900: #1A1320;
+  --cth-ink-700: #3D2E4A;
+  --cth-ink-500: #6B5878;
+  --cth-ink-300: #A899B5;
+  --cth-ink-100: #D9CFE0;
+
+  /* Accents — v0.3.4 recalibration: same hues, professional saturation.
+     The originals (#FFD93D, #FF6B6B, …) were full-saturation arcade tones that
+     read as noise at UI density; these sit in the calmer band that products
+     like Linear/Radix use — recognizable color, no glare. */
+  --cth-coral: #D96A62;       --cth-coral-light: #F3D3CD;
+  --cth-mint:  #5CA97A;       --cth-mint-light:  #D2E7DA;
+  --cth-sky:   #4F9FAF;       --cth-sky-light:   #CFE5E9;
+  --cth-lemon: #DCAB3C;       --cth-lemon-light: #F3E4BC;
+  --cth-lilac: #9482D3;       --cth-lilac-light: #E0DAF2;
+  --cth-peach: #D99168;       --cth-peach-light: #F3DACA;
+
+  /* Status — same recalibration; hue meanings unchanged */
+  --cth-status-idle:     #A199AB;
+  --cth-status-sleeping: var(--cth-status-idle);
+  --cth-status-sleeping-tint: var(--cth-status-idle-tint);
+  --cth-dot-idle:        var(--cth-status-idle);      /* 0.5.3 bug 16, see the professional blocks */
+  --cth-status-thinking: #4F9FAF;
+  --cth-status-working:  #DCAB3C;
+  --cth-dot-working:     var(--cth-status-working);
+  --cth-status-waiting:  #6D87D6;
+  --cth-status-blocked:  #D96A62;
+  --cth-status-success:  #5CA97A;
+  --cth-status-ghost:    #D9D3DE;
+  --cth-status-compacting: #8F7CC7; /* #5C — mid-/compact, "boxing up context" */
+  --cth-status-looping:    #D6903F; /* #5C — circuit-breaker armed (runaway) */
+  --cth-status-typing:     #C89838; /* unsent text on the prompt — queue is held */
+
+  /* Spacing */
+  --cth-space-0: 0px;
+  --cth-space-1: 4px;
+  --cth-space-2: 8px;
+  --cth-space-3: 12px;
+  --cth-space-4: 16px;
+  --cth-space-5: 24px;
+  --cth-space-6: 32px;
+  --cth-space-7: 48px;
+  --cth-space-8: 64px;
+
+  /* Type — v0.3.4: Press Start 2P stays as the BRAND face for small caps
+     labels; everything the user actually reads is Inter (UI) and JetBrains
+     Mono (code/terminal). Pixelify/VT323 were the main readability drag. */
+  /* Press Start 2P is latin-only by design. CJK and Arabic text in a display
+     slot falls through to a system face rather than to generic monospace. */
+  --cth-font-display: "Press Start 2P", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", monospace;
+  --cth-font-ui:      "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", sans-serif;
+  --cth-font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Microsoft YaHei", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", monospace;
+
+  /* FIGURES (v0.4.9 phase 7, founder 3 Sep 2026: "the terminal's font is used
+     for the app's figures, so the sidebar and the terminal agree").
+
+     Every NUMBER the app draws reads in the terminal's face: a queue position
+     in the composer, a token total on an agent card, a percent under a context
+     meter, a count in the rail. The reason is not decoration. Inter's digits
+     are proportional, so a figure beside a figure in Inter does not line up and
+     does not match the same figure one pane to the right, where the terminal is
+     showing it in JetBrains Mono. Two faces for one kind of fact reads as two
+     kinds of fact.
+
+     An ALIAS, not a fourth stack. Pointing it at the mono stack is the whole
+     point: xterm is handed "JetBrains Mono" first (src/renderer/src/components/
+     terminalPool.ts) and so is this, and when that stack moves both move
+     together. A second literal list here would be a promise that drifts. */
+  --cth-font-figures: var(--cth-font-mono);
+
+  /* Type scale — v0.3.4: one step tighter (Inter reads larger than Pixelify
+     at equal px, and the controls were oversized) */
+  --cth-text-display-lg: 16px;
+  --cth-text-display-md: 12px;
+  --cth-text-display-sm: 8px;
+  --cth-text-body-lg:    16px;
+  --cth-text-body-md:    14px;
+  --cth-text-body-sm:    13px;
+  --cth-text-mono-md:    14px;
+  --cth-text-mono-sm:    13px;
+
+  /* Line heights — integer multiples */
+  --cth-lh-display-lg: 24px;
+  --cth-lh-display-md: 20px;
+  --cth-lh-display-sm: 12px;
+  --cth-lh-body-lg:    24px;
+  --cth-lh-body-md:    20px;
+  --cth-lh-body-sm:    18px;
+  --cth-lh-mono:       20px;
+
+  /* Hard drop shadow — no blur, softer than before */
+  --cth-shadow-hard: 3px 3px 0 rgba(26, 19, 32, 0.14);
+
+  /* Panel borders — v0.3.4: single hairlines. The old three-layer package
+     boxed every surface in thick chrome; structure now comes from surface
+     contrast, not outlines. Dialogs keep one slightly stronger line. */
+  --cth-panel-border:          inset 0 0 0 1px var(--cth-ink-300);
+  /* Text that sits ON an accent fill (a selected tab, a filled chip). The
+     accents are LIGHT surfaces in BOTH themes, so this is dark in both — using
+     ink-900 here inverts with the theme and paints near-white on a pale accent,
+     which is the one place the theme switch actively hurts legibility. */
+  --cth-on-accent: #1A1320;
+  /* The accent names some screens read. Classic's accent is its lemon,
+     mixed from tokens the dark theme restates, so one definition serves both
+     themes. */
+  --cth-accent: var(--cth-lemon);
+  --cth-accent-hover: color-mix(in srgb, var(--cth-lemon) 80%, white);
+  --cth-accent-ink: var(--cth-on-accent);
+  --cth-accent-text: color-mix(in srgb, var(--cth-lemon) 55%, var(--cth-ink-900));
+  --cth-accent-soft: color-mix(in srgb, var(--cth-lemon) 20%, var(--cth-cream-50));
+
+  --cth-panel-border-inset:    inset 0 0 0 1px var(--cth-ink-100);
+  --cth-panel-border-terminal: inset 0 0 0 1px var(--cth-ink-300);
+  --cth-panel-border-dialog:   inset 0 0 0 1px var(--cth-ink-500);
+}
+
+/* ── Dark theme ──────────────────────────────────────────────────────────────
+   One token swap darkens the WHOLE app. Shades of black with a near-white text
+   ramp, tuned for READABILITY first and measured rather than eyeballed. Stamped
+   by design/theme.ts as data-cth-theme on <html>; the terminal palette and
+   per-agent Claude session themes follow the same switch.
+
+   THE BUG THIS FIXES. Text was never the problem — ink-900 measured 11-14:1 and
+   ink-700 8-9.6:1 against every surface. `ink-300` was, at 1.73-2.09:1. That
+   token is not decoration: it is this app's entire structural language, used
+   187 times and 93 of those as `inset 0 0 0 1px` — the border on every button,
+   input, panel, card and chip. Below ~3:1 a 1px line is not perceivable, so in
+   dark mode the edges defining every control simply were not there, and the UI
+   read as flat washes of grey. ink-300 is now 3.12-3.59:1 and ink-100 stays
+   deliberately quieter (1.47-1.69:1) for dividers that should recede.
+
+   NOT BLACK, AND NOT WHITE. A first pass took the ground to #0E0E11 and text to
+   #EDECEA, which measured beautifully and read as harsh: near-black behind
+   near-white is maximum contrast, and maximum contrast is not the same as
+   comfortable. The ground now sits at luminance 0.009-0.020 (visibly lifted off
+   black, still unambiguously a dark theme) and text at 0.71 rather than 0.84 —
+   a warm off-white. Everything still clears its floor with room to spare.
+
+   Every value below is verified against WCAG contrast for the five surfaces it
+   can appear on: body text >= 4.5, structural borders >= 3.0. Accents are held
+   to a narrow luminance band (0.36-0.44) so no single hue fluoresces against
+   the black and colour never becomes the thing carrying the layout. */
+:root[data-cth-theme='dark'] {
+  /* Base surfaces — a graded elevation ramp, darkest where light mode was
+     lightest. Neutral with a whisper of the brand's violet warmth. */
+  --cth-cream-50:  #17171B;   /* app ground — dark, deliberately NOT black */
+  --cth-cream-100: #1D1D22;
+  --cth-cream-200: #26262C;
+  --cth-cream-300: #313139;
+  --cth-paper-100: #1A1A1F;   /* cards, inputs, terminals */
+  --cth-paper-200: #222229;
+
+  /* Ink → off-white text ramp (never #FFF — glare) */
+  --cth-ink-900: #DEDBD6;   /* 10.9-13.0:1 — primary text, warm off-white */
+  --cth-ink-700: #B3B0AC;   /*  7.0-8.3:1  — secondary text */
+  --cth-ink-500: #96919F;   /*  4.9-5.8:1  — tertiary / hints */
+  --cth-ink-300: #787684;   /*  3.4-4.0:1  — BORDERS. must stay >= 3.0 */
+  --cth-ink-100: #3E3D46;   /*  1.4-1.7:1  — dividers, meant to recede */
+
+  /* Accents — one step lighter/softer than the light set so they read on dark
+     without fluorescing */
+  --cth-coral: #E08C82;       --cth-mint:  #74C096;
+  --cth-sky:   #6FB3C4;       --cth-lemon: #CFAA57;
+  --cth-lilac: #A896E3;       --cth-peach: #DFA57F;
+
+  /* Accent "-light" fills double as chip/selection backgrounds — deep muted
+     versions so light text (ink-900) stays readable on top. */
+  --cth-coral-light: #3B2724;
+  --cth-mint-light:  #1E3227;
+  --cth-sky-light:   #1F3238;
+  --cth-lemon-light: #332C1D;
+  --cth-lilac-light: #2B2740;
+  --cth-peach-light: #352822;
+
+  /* Status — dark-tuned counterparts (same hue language) */
+  --cth-status-idle:     #6F6C77;
+  --cth-dot-idle:        var(--cth-status-idle);
+  --cth-status-thinking: #64ACBB;
+  --cth-status-working:  #D8B052;
+  --cth-dot-working:     var(--cth-status-working);
+  --cth-status-waiting:  #8095DC;
+  --cth-status-blocked:  #DF8078;
+  --cth-status-success:  #6FB88B;
+  /* The quietest status, but still a MARK the user must be able to find — at
+     the old #3D3C44 it measured 1.54:1 on the new ground and simply vanished. */
+  --cth-status-ghost:    #6C6A76;
+  --cth-status-compacting: #9D8BD2;
+  --cth-status-looping:    #D69A55;
+  --cth-status-typing:     #CBA24A;
+
+  /* Hard shadow reads as depth, not void */
+  --cth-shadow-hard: 4px 4px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* ── Tokens that were referenced but never defined (redesign phase 0) ────────
+   Each of these was read somewhere under src/renderer/src with no definition,
+   so the browser used the inline fallback or dropped the declaration. They are
+   real tokens now; test/tokens-defined.test.cjs keeps it that way. Values match
+   the old inline fallbacks wherever those were the house look, so the classic
+   layout does not move. */
+:root {
+  /* Ink ramp, the two missing steps */
+  --cth-ink-200: #C2B6CC;
+  --cth-ink-400: #8B7A97;
+
+  /* Deeper accent steps (borders and fills on chips) */
+  --cth-mint-700:      #2F7A4E;
+  --cth-sky-700:       #2F6E7C;
+  --cth-paprika-700:   #A4502F;
+  --cth-paprika-light: #F6D3C4;
+
+  /* Aliases kept for old call sites. New code reads the --mc-* names. */
+  /* --cth-green fills the WorkersTab 'working' badge behind ink-900 text, so it
+     takes the lighter success fill (about 6.7:1); mint-700 is for borders. */
+  --cth-green:      var(--cth-status-success);
+  --cth-coral-dark: var(--mc-danger-ink);
+  --cth-danger:     var(--mc-danger-ink);
+  --cth-warn:       var(--mc-warn-ink);
+
+  /* Radius. Every classic call site fell back to 2px; the pill is for count
+     badges only (blueprint 4.3). The IDE keeps its own rounder corners as
+     literal values in src/renderer/src/ide, so these do not square it off. */
+  --cth-radius-sm:   2px;
+  --cth-radius-md:   2px;
+  --cth-radius-lg:   2px;
+  --cth-radius-pill: 999px;
+
+  /* Status tints: the status hue washed into the ground. Mixed from tokens the
+     dark theme restates, so one definition serves both themes. */
+  --cth-status-idle-tint:    color-mix(in srgb, var(--cth-status-idle) 16%, var(--cth-cream-50));
+  --cth-status-waiting-tint: color-mix(in srgb, var(--cth-status-waiting) 16%, var(--cth-cream-50));
+
+  /* The selected row. Every reader already fell back to cream-200. */
+  --cth-surface-active: var(--cth-cream-200);
+
+  /* Season corner knobs (components/season/seasonCorner.css): the size of the
+     sitting piece and how far it sinks into the edge. A component may restate
+     them on its own element. */
+  --cth-sc-w:    25px;
+  --cth-sc-h:    22px;
+  --cth-sc-sink: 2px;
+}
+:root[data-cth-theme='dark'] {
+  --cth-ink-200: #5B5A65;
+  --cth-ink-400: #878391;
+  --cth-mint-700:      #3F8A5E;
+  --cth-sky-700:       #5E9FAD;
+  --cth-paprika-700:   #C9805F;
+  --cth-paprika-light: #3A2620;
+}
+
+/* ── Mission Control semantic layer (--mc-*) ─────────────────────────────────
+   design/redesign-2026-12/blueprint.md 4.1-4.5. A layer of ROLES over the
+   --cth-* palette: a component asks for "the rail's ground" or "P0", never for
+   a hue. Where a role equals a --cth-* token in both themes it points at it, so
+   the dark block below restates only the roles that differ. Mirrored for TS
+   and Pixi in tokens.ts (mc, z, motion, typeScale). */
+:root {
+  /* Grounds */
+  --mc-bg-app:     #F7F3E8;
+  --mc-bg-rail:    #EFE7D0;
+  --mc-bg-stage:   var(--cth-cream-50);
+  --mc-bg-inbox:   #FCFAF0;
+  --mc-bg-sheet:   #FFFFFF;
+  --mc-sheet-ring: var(--cth-ink-300);
+
+  /* Text */
+  --mc-text-1:    var(--cth-ink-900);
+  --mc-text-2:    var(--cth-ink-700);
+  --mc-text-3:    var(--cth-ink-500);
+  --mc-divider:   var(--cth-ink-100);
+  --mc-on-accent: var(--cth-on-accent);
+
+  /* Focus ring: 2px wide, 2px off the control */
+  --mc-focus:        #6D87D6;
+  --mc-focus-width:  2px;
+  --mc-focus-offset: 2px;
+  --mc-focus-ring: 0 0 0 var(--mc-focus-offset) var(--mc-bg-stage), 0 0 0 calc(var(--mc-focus-offset) + var(--mc-focus-width)) var(--mc-focus);
+
+  /* Priority, each on its own soft ground */
+  --mc-p0: #D96A62;  --mc-p0-soft: var(--cth-coral-light);
+  --mc-p1: #DCAB3C;  --mc-p1-soft: var(--cth-lemon-light);
+  --mc-p2: #4F9FAF;  --mc-p2-soft: var(--cth-sky-light);
+
+  /* Agent status. The --cth-status-* set already carries the dark variants. */
+  --mc-status-working:  var(--cth-status-working);
+  --mc-status-thinking: var(--cth-status-thinking);
+  --mc-status-waiting:  var(--cth-status-waiting);
+  --mc-status-blocked:  var(--cth-status-blocked);
+  --mc-status-done:     var(--cth-status-success);
+  --mc-status-idle:     var(--cth-status-idle);
+
+  /* One scrim for every modal and sheet (replaces 11 hand-written values) */
+  --mc-scrim: rgba(26, 19, 32, 0.55);
+
+  /* Ink that must read as TEXT on the ground, in both themes */
+  --mc-danger-ink:  #8E2F28;
+  --mc-success-ink: #2F7A4E;
+  --mc-warn-ink:    #8A6514;
+
+  /* Shape (4.3): zones, panels and buttons square; fields and chips 3px; the
+     pill only for count badges. */
+  --mc-radius-0:    0;
+  --mc-radius-1:    3px;
+  --mc-radius-pill: 999px;
+  --mc-gap-zone:    8px;
+  --mc-row-dense:   32px;
+  --mc-row-agent:   40px;
+  /* A team member in the rail: name, status line and its model (plan 2026-12-09,
+     phase 6). Its own token, so the palette and project rows keep 40px. */
+  --mc-row-rail-agent: 52px;
+  --mc-row-inbox:   64px;
+  /* The selected row of a list on a sheet (palette, pickers): a step off
+     --mc-bg-sheet in both themes. */
+  --mc-row-active:  var(--cth-cream-200);
+
+  /* Elevation (4.4): three levels, hard shadows only */
+  --mc-shadow-1-color: rgba(26, 19, 32, 0.12);
+  --mc-shadow-2-color: rgba(26, 19, 32, 0.22);
+  --mc-elev-0: inset 0 0 0 1px var(--mc-divider);
+  --mc-elev-1: inset 0 0 0 1px var(--cth-ink-300), 2px 2px 0 var(--mc-shadow-1-color);
+  --mc-elev-2: inset 0 0 0 1px var(--mc-sheet-ring), 4px 4px 0 var(--mc-shadow-2-color);
+
+  /* The command bar's height: the shell's first row, and where overlays under it start. */
+  --mc-bar-h: 44px;
+  /* The order line's height (shell.css .mc-order-line): the floor's inbox drawer ends above it. */
+  --mc-order-h: 52px;
+  /* The plan ribbon's height (shell.css .mc-plan-ribbon): while it shows, the drawer ends above it too. */
+  --mc-ribbon-h: 28px;
+
+  /* Layers (4.4). Fixed: a new surface takes a slot, it does not invent one. */
+  --mc-z-floor:        0;
+  --mc-z-floor-chrome: 10;
+  --mc-z-inbox-float:  100;
+  --mc-z-focus:        200;
+  --mc-z-ide:          300;
+  --mc-z-palette:      400;
+  --mc-z-dialog:       500;
+  --mc-z-toast:        600;
+  --mc-z-boot:         700;
+
+  /* Motion (4.5). Reduced motion shortens every duration, see below. */
+  --mc-ease:              cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mc-dur-collapse:      160ms;
+  --mc-dur-row-open:      120ms;
+  --mc-dur-arrive:        400ms;
+  --mc-steps-arrive:      steps(2);
+  --mc-dur-working-step:  125ms; /* the working ring: 8 steps a second */
+  --mc-steps-working:     steps(8);
+  --mc-dur-palette:       90ms;
+  --mc-palette-scale-from: 0.98;
+
+  /* Faces (4.2). The Arabic families join under :lang(ar) in fonts.css, so
+     for every other language these are the stacks it already had. */
+  --mc-font-ui:    var(--cth-font-ui);
+  --mc-font-head:  "Readex Pro", var(--cth-font-ui);
+  --mc-font-mono:  var(--cth-font-mono);
+  --mc-font-brand: var(--cth-font-display);
+
+  /* The Arabic bump (4.2): +1px on every size with a 13px floor. Zero
+     elsewhere; see the :lang rules below. */
+  --mc-ar-bump: 0px;
+  --mc-ar-min:  0px;
+}
+:root[data-cth-theme='dark'] {
+  --mc-bg-app:   #121217;
+  --mc-bg-rail:  #1B1B21;
+  --mc-bg-inbox: #1F1F25;
+  --mc-bg-sheet: #26262D;
+  --mc-row-active: #363640;
+  --mc-focus:    #8FA4E6;
+  --mc-p0: #E5847C;
+  --mc-p1: #E7BE5E;
+  --mc-p2: #6FB7C6;
+  --mc-scrim: rgba(0, 0, 0, 0.6);
+  --mc-danger-ink:  #F0A39B;
+  --mc-success-ink: #7CC495;
+  --mc-warn-ink:    #E7BE5E;
+  --mc-shadow-1-color: rgba(0, 0, 0, 0.45);
+  --mc-shadow-2-color: rgba(0, 0, 0, 0.45);
+}
+
+/* Density (blueprint 4.7, Settings > Appearance): compact takes 8px off
+   every row. App stamps data-mc-density on <html>; the rail narrows in
+   MissionShell. */
+:root[data-mc-density='compact'] {
+  --mc-row-dense: 24px;
+  --mc-row-agent: 32px;
+  --mc-row-rail-agent: 48px;
+  --mc-row-inbox: 56px;
+}
+
+/* Arabic gets +1px (and a 13px floor) through one variable. The size steps are
+   restated on every element that carries a lang, so an English island inside
+   an Arabic page (or the reverse) gets its own sizes, not its parent's.
+   data-mc-ar-size='2' on <html> is the Appearance setting's second step. */
+:lang(ar) { --mc-ar-bump: 1px; --mc-ar-min: 13px; }
+:root[data-mc-ar-size='2']:lang(ar),
+:root[data-mc-ar-size='2'] :lang(ar) { --mc-ar-bump: 2px; }
+[lang]:not(:lang(ar)) { --mc-ar-bump: 0px; --mc-ar-min: 0px; }
+:root, [lang] {
+  /* size / line height: meta (mono) 11/16, caption 12/18, small 13/20,
+     body 14/22, section 16/24, view title 20/28, empty state 28/36 */
+  --mc-fs-meta:    max(calc(11px + var(--mc-ar-bump)), var(--mc-ar-min));
+  --mc-lh-meta:    calc(16px + var(--mc-ar-bump));
+  --mc-fs-caption: max(calc(12px + var(--mc-ar-bump)), var(--mc-ar-min));
+  --mc-lh-caption: calc(18px + var(--mc-ar-bump));
+  --mc-fs-small:   max(calc(13px + var(--mc-ar-bump)), var(--mc-ar-min));
+  --mc-lh-small:   calc(20px + var(--mc-ar-bump));
+  --mc-fs-body:    calc(14px + var(--mc-ar-bump));
+  --mc-lh-body:    calc(22px + var(--mc-ar-bump));
+  --mc-fs-section: calc(16px + var(--mc-ar-bump));
+  --mc-lh-section: calc(24px + var(--mc-ar-bump));
+  --mc-fs-view:    calc(20px + var(--mc-ar-bump));
+  --mc-lh-view:    calc(28px + var(--mc-ar-bump));
+  --mc-fs-empty:   calc(28px + var(--mc-ar-bump));
+  --mc-lh-empty:   calc(36px + var(--mc-ar-bump));
+}
+
+/* Reduced motion: every --mc duration collapses. 1ms rather than 0 so a
+   consumer that waits for transitionend still gets one. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --mc-dur-collapse:      1ms;
+    --mc-dur-row-open:      1ms;
+    --mc-dur-arrive:        1ms;
+    --mc-dur-working-step:  1ms;
+    --mc-dur-palette:       1ms;
+    --mc-palette-scale-from: 1;
+  }
+}

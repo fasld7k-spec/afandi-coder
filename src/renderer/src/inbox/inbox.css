@@ -1,0 +1,523 @@
+/* The inbox (blueprint 3.3). Logical properties only, tokens only: the stripe
+   sits on the START side and Arabic mirrors itself. */
+
+.mc-inbox {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  background: var(--mc-bg-inbox);
+  color: var(--mc-text-1);
+  font-family: var(--mc-font-ui);
+}
+
+/* ---- header ------------------------------------------------------------- */
+
+.mc-inbox-header {
+  padding: 0 12px 8px;
+  border-block-end: 1px solid var(--mc-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mc-inbox-header-row {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mc-inbox-heading {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-section);
+  line-height: var(--mc-lh-section);
+  font-weight: 600;
+  margin-inline-end: auto;
+}
+.mc-inbox-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--mc-text-3);
+  font: inherit;
+  font-size: var(--mc-fs-meta);
+  line-height: var(--mc-lh-meta);
+  padding-block: 2px;
+  padding-inline: 8px;
+  border-radius: var(--mc-radius-1);
+  cursor: pointer;
+}
+.mc-inbox-quiet:hover { color: var(--mc-text-1); background: var(--mc-bg-sheet); }
+.mc-inbox-quiet[aria-pressed="true"] {
+  color: var(--mc-text-1);
+  background: var(--mc-p2-soft);
+  box-shadow: inset 0 0 0 1px var(--mc-p2);
+}
+
+.mc-inbox-chips,
+.mc-inbox-sort {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mc-inbox-chip,
+.mc-inbox-sort button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  font: inherit;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  padding-inline: 8px;
+  border-radius: var(--mc-radius-1);
+  background: transparent;
+  color: var(--mc-text-2);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  cursor: pointer;
+}
+.mc-inbox-chip[aria-checked="true"],
+.mc-inbox-sort button[aria-checked="true"] {
+  background: var(--mc-text-1);
+  color: var(--mc-bg-sheet);
+  box-shadow: none;
+}
+.mc-inbox-chip-n { font-family: var(--mc-font-mono); font-size: var(--mc-fs-meta); }
+.mc-inbox-sort { justify-content: flex-end; }
+.mc-inbox-sort button { font-size: var(--mc-fs-meta); line-height: var(--mc-lh-meta); }
+
+.mc-inbox-chip:focus-visible,
+.mc-inbox-sort button:focus-visible,
+.mc-inbox-quiet:focus-visible,
+.mc-inbox-row-btn:focus-visible,
+.mc-inbox-link:focus-visible,
+.mc-inbox-folded-kind:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+
+/* ---- bulk bar ----------------------------------------------------------- */
+
+.mc-inbox-bulk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 12px;
+  font-size: var(--mc-fs-small);
+  background: var(--mc-p1-soft);
+  border-block-end: 1px solid var(--mc-divider);
+}
+
+/* ---- list and rows ------------------------------------------------------ */
+
+.mc-inbox-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  outline: none;
+}
+
+.mc-inbox-item,
+.mc-inbox-history-row {
+  --mc-inbox-pri: var(--mc-status-idle);
+  position: relative;
+  background: var(--mc-bg-sheet);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  padding-inline-start: 4px;
+  flex-shrink: 0;
+}
+.mc-inbox-item[data-priority="0"],
+.mc-inbox-history-row[data-priority="0"] { --mc-inbox-pri: var(--mc-p0); }
+.mc-inbox-item[data-priority="1"],
+.mc-inbox-history-row[data-priority="1"] { --mc-inbox-pri: var(--mc-p1); }
+.mc-inbox-item[data-priority="2"],
+.mc-inbox-history-row[data-priority="2"] { --mc-inbox-pri: var(--mc-p2); }
+
+.mc-inbox-item[data-active="true"] { box-shadow: inset 0 0 0 1px var(--mc-text-3); }
+.mc-inbox-item[data-open="true"] { box-shadow: var(--mc-elev-1); }
+
+.mc-inbox-stripe {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 4px;
+  background: var(--mc-inbox-pri);
+}
+/* A new item: a two-step pixel flash on the stripe, no slide. */
+.mc-inbox-item[data-fresh="true"] .mc-inbox-stripe {
+  animation: mc-inbox-arrive var(--mc-dur-arrive) var(--mc-steps-arrive) 2;
+}
+@keyframes mc-inbox-arrive {
+  from { background: var(--mc-text-1); }
+  to   { background: var(--mc-inbox-pri); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mc-inbox-item[data-fresh="true"] .mc-inbox-stripe { animation: none; }
+}
+
+.mc-inbox-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(var(--mc-row-inbox) - 2px);
+  padding-inline: 8px;
+}
+.mc-inbox-check { flex-shrink: 0; margin: 0; }
+.mc-inbox-row-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  background: transparent;
+  padding-block: 8px;
+  padding-inline: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.mc-inbox-portrait {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--mc-bg-stage);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+}
+.mc-inbox-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mc-inbox-title {
+  display: block;
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+.mc-inbox-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--mc-fs-meta);
+  line-height: var(--mc-lh-meta);
+  color: var(--mc-text-3);
+}
+.mc-inbox-kind {
+  padding-inline: 6px;
+  border-radius: var(--mc-radius-1);
+  font-weight: 600;
+  color: var(--mc-text-1);
+  background: var(--mc-bg-stage);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+}
+.mc-inbox-kind-question { background: var(--cth-lilac-light); }
+.mc-inbox-kind-approval { background: var(--mc-p1-soft); }
+.mc-inbox-kind-review   { background: var(--mc-p2-soft); }
+.mc-inbox-kind-alert    { background: var(--mc-p0-soft); }
+.mc-inbox-kind-message,
+.mc-inbox-kind-minutes  { background: var(--mc-bg-stage); }
+.mc-inbox-project {
+  max-width: 14ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-inbox-blocks { color: var(--mc-danger-ink); font-weight: 600; }
+.mc-inbox-pin-mark { color: var(--mc-text-2); }
+
+/* ---- the row's ⋯ (pin, archive, why here?) ------------------------------ */
+
+.mc-inbox-more-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+.mc-inbox-more {
+  border: 0;
+  background: transparent;
+  min-width: 28px;
+  height: 24px;
+  padding-inline: 6px;
+  border-radius: var(--mc-radius-1);
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  line-height: 1;
+  color: var(--mc-text-2);
+  cursor: pointer;
+}
+.mc-inbox-more:hover,
+.mc-inbox-more[aria-expanded="true"] { background: var(--mc-bg-stage); }
+.mc-inbox-more:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+/* The ⋯ sits at the row's end: its menu opens toward the start. */
+.mc-inbox-menu.mc-inbox-menu-end { inset-inline-start: auto; inset-inline-end: 0; max-width: 300px; }
+.mc-inbox-menu-end [role="menu"] { display: flex; flex-direction: column; }
+.mc-inbox-menu-end [role="menuitem"]:focus-visible { outline: none; box-shadow: var(--mc-focus-ring); }
+.mc-inbox-menu-why {
+  margin: 0;
+  padding-block: 4px 6px;
+  padding-inline: 26px 10px;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+
+/* ---- the open row ------------------------------------------------------- */
+
+.mc-inbox-open-body {
+  padding-block: 0 10px;
+  padding-inline: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: mc-inbox-open var(--mc-dur-row-open) var(--mc-ease);
+}
+@keyframes mc-inbox-open {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.mc-inbox-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+}
+.mc-inbox-note {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding-block: 6px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: var(--mc-radius-1);
+  background: var(--mc-bg-sheet);
+  box-shadow: inset 0 0 0 1px var(--cth-ink-300);
+  color: var(--mc-text-1);
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  line-height: var(--mc-lh-small);
+  outline: none;
+}
+.mc-inbox-note:focus-visible { box-shadow: var(--mc-focus-ring); }
+.mc-inbox-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mc-inbox-actions-end { margin-inline-start: auto; }
+.mc-inbox-kbd {
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-meta);
+  color: var(--mc-text-3);
+  padding-inline: 4px;
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  border-radius: var(--mc-radius-1);
+}
+.mc-inbox-alert-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--mc-text-2);
+  text-align: start;
+}
+.mc-inbox-path {
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-meta);
+  overflow-wrap: anywhere;
+  color: var(--mc-text-2);
+}
+.mc-inbox-muted { margin: 0; color: var(--mc-text-3); font-size: var(--mc-fs-caption); }
+.mc-inbox-error { margin: 0; color: var(--mc-danger-ink); font-size: var(--mc-fs-caption); }
+.mc-inbox-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: var(--mc-fs-caption);
+  color: var(--mc-text-2);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mc-inbox-snooze-wrap { position: relative; display: inline-flex; }
+.mc-inbox-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  z-index: var(--mc-z-floor-chrome);
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  padding-block: 4px;
+  background: var(--mc-bg-sheet);
+  box-shadow: var(--mc-elev-2);
+}
+.mc-inbox-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding-block: 5px;
+  padding-inline: 10px;
+  font: inherit;
+  font-size: var(--mc-fs-small);
+  color: var(--mc-text-1);
+  text-align: start;
+  cursor: pointer;
+}
+.mc-inbox-menu button:hover:not(:disabled) { background: var(--mc-bg-stage); }
+.mc-inbox-menu button:disabled { color: var(--mc-text-3); cursor: default; }
+.mc-inbox-menu kbd {
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-meta);
+  min-width: 16px;
+  text-align: center;
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  border-radius: var(--mc-radius-1);
+}
+
+/* ---- history, empty, footer -------------------------------------------- */
+
+.mc-inbox-history-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 12px 10px;
+}
+.mc-inbox-empty {
+  padding-block: 24px;
+  padding-inline: 12px;
+  text-align: center;
+  color: var(--mc-text-2);
+  font-size: var(--mc-fs-small);
+}
+.mc-inbox-empty p { margin: 0 0 4px; }
+.mc-inbox-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-block: 8px;
+  padding-inline: 12px;
+  border-block-start: 1px solid var(--mc-divider);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-3);
+}
+.mc-inbox-keys { margin-inline-start: auto; font-size: var(--mc-fs-meta); }
+
+/* ---- folded column and the overlay ------------------------------------- */
+
+.mc-inbox-folded {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.mc-inbox-folded-mark { position: relative; display: inline-flex; }
+.mc-inbox-p0-dot {
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--mc-radius-pill);
+  background: var(--mc-p0);
+  box-shadow: 0 0 0 1.5px var(--mc-bg-inbox);
+}
+/* The kind's mark with its count under it, both inside the button (a pill on the corner hung half outside it). */
+.mc-inbox-folded-kind {
+  position: relative;
+  width: 36px;
+  min-height: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding-block: 4px;
+  border: 0;
+  background: var(--mc-bg-sheet);
+  box-shadow: inset 0 0 0 1px var(--mc-divider);
+  color: var(--mc-text-2);
+  cursor: pointer;
+}
+.mc-inbox-folded-glyph {
+  font-family: var(--mc-font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.mc-inbox-folded-kind em {
+  font-style: normal;
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-meta);
+  line-height: 15px;
+  padding-inline: 5px;
+  border-radius: var(--mc-radius-pill);
+  background: var(--mc-text-2);
+  color: var(--mc-bg-sheet);
+}
+
+.mc-inbox-float {
+  position: fixed;
+  inset-block: var(--mc-bar-h) 0;
+  inset-inline-end: 56px;
+  width: min(380px, calc(100vw - 112px));
+  z-index: var(--mc-z-inbox-float);
+  display: flex;
+  flex-direction: column;
+  background: var(--mc-bg-inbox);
+  box-shadow: var(--mc-elev-2);
+}
+
+/* ---- inside the task sheet --------------------------------------------- */
+
+.mc-inbox-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--mc-bg-inbox);
+}
+.mc-inbox-dock-head {
+  margin: 0;
+  font-family: var(--mc-font-head);
+  font-size: var(--mc-fs-small);
+  font-weight: 600;
+  color: var(--mc-text-2);
+}
+.mc-inbox-standalone { padding-block-end: 2px; }
+
+/* The mission layout shows the crash-reload and damaged-file notices in the
+   inbox, so their floating copies (their own root in main.tsx) stay hidden there. */
+body:has([data-layout="mission"]) [data-recovery-notice],
+body:has([data-layout="mission"]) [data-integrity-banner] { display: none; }
+
+/* Read by screen readers only (the P0 overlay's announcement). */
+.mc-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
