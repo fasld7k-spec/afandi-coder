@@ -40,6 +40,8 @@ files:
 extraResources:
   - from: LICENSE
     to: LICENSE
+  - from: NOTICE
+    to: NOTICE
   - from: THIRD-PARTY-NOTICES.md
     to: THIRD-PARTY-NOTICES.md
   # The keys and secrets helper: a running agent uses a key saved in Settings

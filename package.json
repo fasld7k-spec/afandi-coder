@@ -84,5 +84,10 @@
   "engines": {
     "node": ">=20 <25"
   },
-  "homepage": "https://sayedafandy.com/"
+  "homepage": "https://sayedafandy.com/",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fasld7k-spec/afandi-coder.git"
+  }
 }

@@ -1,3 +1,4 @@
+// Afandi Coder — Copyright (c) 2026 م.سيد أفندي — https://sayedafandy.com/ — MIT licence (see LICENSE and NOTICE).
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';

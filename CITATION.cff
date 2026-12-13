@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use or build on Afandi Coder, please credit it as below."
+title: "Afandi Coder"
+type: software
+authors:
+  - name: "م.سيد أفندي (Sayed Afandy)"
+    website: "https://sayedafandy.com/"
+version: "0.6.0"
+date-released: "2026-12-13"
+license: MIT
+repository-code: "https://github.com/fasld7k-spec/afandi-coder"
+url: "https://sayedafandy.com/"
+abstract: "Run an office of AI agents on your own computer, with the subscriptions you already pay for."
